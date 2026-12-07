@@ -2,7 +2,7 @@
 
 一款浏览器端的塔防卡牌小游戏。玩家用卡牌在城墙前布置防御塔，抵挡一波又一波敌人。项目为四人小组结课作业，周期约两周。
 
-> 仓库名：`last-wall`　|　游戏名：《最后一道墙》　|　语言：JavaScript（可选 TypeScript）
+> 仓库名：`Last-Wall`　|　游戏名：《最后一道墙》　|　语言：JavaScript（可选 TypeScript）
 
 ## 玩法简介
 
@@ -24,8 +24,8 @@
 需要 Node.js 18 或更高版本。
 
 ```bash
-git clone https://github.com/<你的用户名>/last-wall.git
-cd last-wall
+git clone https://github.com/Zephyres65/Last-Wall.git
+cd Last-Wall
 npm install
 npm run dev
 ```
@@ -44,7 +44,7 @@ npm run preview
 ## 目录结构
 
 ```
-last-wall/
+Last-Wall/
 ├── index.html          # 页面入口
 ├── package.json        # 依赖与脚本
 ├── src/
