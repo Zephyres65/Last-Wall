@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>最后一道墙</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="hud">
+      <span id="wall-hp">城墙 20</span>
+      <span id="wave-info">第 0 / 10 波</span>
+      <span id="energy-info">费用 3</span>
+      <button id="next-wave">开始下一波</button>
+    </header>
+    <canvas id="battlefield" width="800" height="480"></canvas>
+    <section id="hand" aria-label="手牌区"></section>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

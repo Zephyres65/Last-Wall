@@ -1,0 +1,16 @@
+{
+  "name": "last-wall",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "《最后一道墙》——卡牌塔防小游戏",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

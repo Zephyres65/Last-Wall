@@ -1,0 +1,4 @@
+[
+  { "wave": 1, "enemies": [{ "id": "grunt", "count": 5, "interval": 1.0 }] },
+  { "wave": 2, "enemies": [{ "id": "grunt", "count": 6, "interval": 0.9 }, { "id": "runner", "count": 2, "interval": 1.5 }] }
+]

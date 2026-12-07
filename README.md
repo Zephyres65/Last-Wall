@@ -59,6 +59,8 @@ Last-Wall/
 │   ├── towers.json     # 防御塔配置
 │   ├── enemies.json    # 敌人配置
 │   └── waves.json      # 波次配置
+├── assets/             # 图片、图标、音效等素材
+├── tests/              # 基础测试
 └── README.md
 ```
 

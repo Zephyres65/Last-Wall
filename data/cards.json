@@ -1,0 +1,29 @@
+[
+  {
+    "id": "arrow-tower",
+    "name": "箭塔",
+    "cost": 2,
+    "type": "tower",
+    "effect": "placeTower",
+    "value": 1,
+    "description": "在空位建造一座箭塔，射速快。"
+  },
+  {
+    "id": "cannon-tower",
+    "name": "炮塔",
+    "cost": 4,
+    "type": "tower",
+    "effect": "placeTower",
+    "value": 2,
+    "description": "范围伤害，对成群敌人有效。"
+  },
+  {
+    "id": "repair-wall",
+    "name": "修补城墙",
+    "cost": 1,
+    "type": "effect",
+    "effect": "healWall",
+    "value": 3,
+    "description": "恢复 3 点城防值。"
+  }
+]

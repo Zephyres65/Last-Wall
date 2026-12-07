@@ -1,0 +1,5 @@
+[
+  { "id": "1", "name": "箭塔", "range": 120, "damage": 8, "fireRate": 1.2, "color": "#6ee7b7" },
+  { "id": "2", "name": "炮塔", "range": 100, "damage": 20, "fireRate": 0.5, "color": "#fca5a5" },
+  { "id": "3", "name": "冰塔", "range": 110, "damage": 4, "fireRate": 1.0, "color": "#93c5fd" }
+]

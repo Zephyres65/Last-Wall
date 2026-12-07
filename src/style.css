@@ -1,0 +1,38 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Microsoft YaHei", sans-serif;
+  background: #1f2430;
+  color: #e8e8e8;
+}
+
+#app {
+  max-width: 900px;
+  margin: 24px auto;
+  padding: 16px;
+}
+
+#hud {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+#battlefield {
+  display: block;
+  width: 100%;
+  background: #2c3342;
+  border: 1px solid #4a5468;
+}
+
+#hand {
+  display: flex;
+  gap: 8px;
+  min-height: 120px;
+  margin-top: 12px;
+}
+
+/* TODO: 卡牌样式、拖拽反馈、动画与响应式布局 */

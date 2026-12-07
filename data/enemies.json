@@ -1,0 +1,5 @@
+[
+  { "id": "grunt", "name": "小兵", "hp": 30, "speed": 45, "reward": 1, "color": "#facc15" },
+  { "id": "runner", "name": "疾行者", "hp": 18, "speed": 80, "reward": 1, "color": "#fb923c" },
+  { "id": "brute", "name": "重甲兵", "hp": 90, "speed": 28, "reward": 3, "color": "#a78bfa" }
+]
