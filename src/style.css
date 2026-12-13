@@ -11,7 +11,6 @@
 /* ---------------------------------------------------------------- 色彩规范 */
 :root {
   --ink: #12101a;
-  --ink-soft: #1b1927;
   --panel: #22202f;
   --panel-hi: #2c2a3c;
   --line: #3a3648;
@@ -22,7 +21,6 @@
   --gold: #d6b26a;
   --gold-hi: #eed294;
   --ok: #6ee7b7;
-  --warn: #fbbf24;
   --danger: #f87171;
   --ice: #93c5fd;
   --shadow: 0 10px 24px rgba(6, 5, 12, 0.55);
@@ -81,9 +79,9 @@ body::before {
   gap: 10px;
   margin-bottom: 12px;
   font-size: 14px;
+  /* 这三个值由 render.js 每帧写入，见 syncHud() */
   --hp-ratio: 1;
   --energy-ratio: 1;
-  --energy-max: 3;
   --wave-ratio: 0;
 }
 
@@ -173,7 +171,7 @@ body::before {
   color: var(--ice);
 }
 
-/* 费用块：圆点由 --energy-ratio 与 --energy-max 推出来，纯装饰 */
+/* 费用块：左侧金色圆点，底部进度条由 --energy-ratio 驱动 */
 #energy-info {
   color: var(--gold);
   padding-left: 30px;
@@ -253,9 +251,15 @@ body.lw-status-lost #next-wave {
   opacity: 0.45;
 }
 
-/* 暂停状态：给整块界面一点视觉降噪 */
+/* 暂停状态：给整块界面一点视觉降噪（.lw-paused 由集成层可选添加） */
 body.lw-paused #battlefield {
   filter: saturate(0.75) brightness(0.9);
+}
+
+/* 结束后画布降饱和，让胜负遮罩更突出 */
+body.lw-status-won #battlefield,
+body.lw-status-lost #battlefield {
+  filter: saturate(0.8) brightness(0.86);
 }
 
 /* ---------------------------------------------------------------- 战场 */
@@ -648,9 +652,8 @@ body.lw-dragging .card {
   color: var(--text-mute);
 }
 
-body.lw-gameover #battlefield {
-  filter: saturate(0.8);
-}
+/* 注：结束态的画布滤镜统一由上面的 lw-status-won / lw-status-lost 规则负责，
+   lw-gameover 只用于遮罩层自身，避免两条规则互相覆盖。 */
 
 /* ---------------------------------------------------------------- 动画 */
 @keyframes hp-pulse {

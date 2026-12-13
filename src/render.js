@@ -219,6 +219,9 @@ function makeThumb(img, size) {
 function ensureAssets() {
   if (shared.loaded) return;
   shared.loaded = true;
+
+  // key -> url：同一张图被多个 key 引用（比如 '1' / 'arrow' / '箭塔'），
+  // 但只创建一个 <img>，缩略图也按 key 缓存，避免每帧对 512×512 原图做缩放。
   const sources = {
     ...TOWER_URLS,
     ...ENEMY_URLS,
@@ -227,19 +230,28 @@ function ensureAssets() {
   Object.keys(CARD_URLS).forEach((k) => {
     sources[`card:${k}`] = CARD_URLS[k];
   });
-  const unique = new Set(Object.values(sources));
+
+  // url -> { img, keys:[...] }
   const byUrl = new Map();
-  unique.forEach((url) => {
-    const img = loadImage(url);
-    byUrl.set(url, img);
-    img.addEventListener('load', () => {
-      shared.thumbs[url] = makeThumb(img, 160);
-    });
-  });
   Object.keys(sources).forEach((key) => {
-    shared.images[key] = byUrl.get(sources[key]);
+    const url = sources[key];
+    let entry = byUrl.get(url);
+    if (!entry) {
+      const img = loadImage(url);
+      entry = { img, keys: [] };
+      byUrl.set(url, entry);
+      img.addEventListener('load', () => {
+        const thumb = makeThumb(img, 160);
+        // 同一张图的所有 key 共享同一个缩略图对象
+        entry.keys.forEach((k) => {
+          shared.thumbs[k] = thumb;
+        });
+      });
+    }
+    entry.keys.push(key);
+    shared.images[key] = entry.img;
   });
-  shared.thumbs[coverUrl] = shared.images.cover;
+  shared.thumbs.cover = shared.images.cover;
 }
 
 /** 取 160px 预缩放版本；没加载好就返回 undefined，让调用方走几何兜底。 */
@@ -248,7 +260,7 @@ function sprite(keys) {
     const img = shared.images[k];
     if (!img) continue;
     if (!img.complete || img.naturalWidth === 0) continue;
-    return shared.thumbs[k] || shared.thumbs[img.src] || img;
+    return shared.thumbs[k] || img;
   }
   return undefined;
 }
@@ -370,9 +382,7 @@ function createFx() {
     towerCd: new Map(),
     lastWallHp: null,
     lastStatus: '',
-    wavePulse: 0,
-    victory: 0,
-    defeat: 0
+    wavePulse: 0
   };
 }
 
@@ -473,22 +483,34 @@ function stepFx(fx, dt) {
 
 /* ------------------------------------------------------------------ 数据整理 */
 
+/** 只保留坐标都有限的折线点，避免 NaN 渗进 Canvas 渐变 / 圆弧调用。 */
+function sanitizePath(raw) {
+  if (!Array.isArray(raw)) return null;
+  const pts = raw.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length !== raw.length) return null; // 含坏点就整条弃用，走兜底路径
+  return pts.length >= 2 ? pts : null;
+}
+
+/** 丢掉数组里的 null / 非对象元素，渲染层不替 B/C 做业务校验，只保证不炸。 */
+function sanitizeList(raw) {
+  return Array.isArray(raw) ? raw.filter((item) => item && typeof item === 'object') : [];
+}
+
 function normalizeState(game, cards) {
   const g = game || {};
   const cs = cards || {};
-  const path = Array.isArray(g.path) && g.path.length >= 2 ? g.path : FALLBACK_PATH;
   return {
-    path,
+    path: sanitizePath(g.path) || FALLBACK_PATH,
     wallHp: Number.isFinite(g.wallHp) ? g.wallHp : 20,
     maxWallHp: Number.isFinite(g.maxWallHp) && g.maxWallHp > 0 ? g.maxWallHp : 20,
     wave: Number.isFinite(g.wave) ? g.wave : 0,
     maxWave: Number.isFinite(g.maxWave) && g.maxWave > 0 ? g.maxWave : 10,
     gold: Number.isFinite(g.gold) ? g.gold : 0,
     status: typeof g.status === 'string' ? g.status : 'ready',
-    towers: Array.isArray(g.towers) ? g.towers : [],
-    enemies: Array.isArray(g.enemies) ? g.enemies : [],
-    projectiles: Array.isArray(g.projectiles) ? g.projectiles : [],
-    hand: Array.isArray(cs.hand) ? cs.hand : [],
+    towers: sanitizeList(g.towers),
+    enemies: sanitizeList(g.enemies),
+    projectiles: sanitizeList(g.projectiles),
+    hand: sanitizeList(cs.hand),
     energy: Number.isFinite(cs.energy) ? cs.energy : 0,
     maxEnergy: Number.isFinite(cs.maxEnergy) && cs.maxEnergy > 0 ? cs.maxEnergy : 3
   };
@@ -1109,12 +1131,21 @@ function drawFx(ctx, fx) {
 function drawCanvasHud(ctx, state, fx, time) {
   // 金币：HUD 里没有对应元素，画在画布左上，不抢 #hud 的 DOM。
   ctx.save();
+  ctx.font = '700 15px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+
+  // 徽章宽度跟随数字长度，金币涨到三位数也不会溢出边框。
+  const goldText = String(Math.max(0, Math.round(state.gold)));
+  const textW = ctx.measureText(goldText).width;
+  const badgeW = Math.max(96, 66 + textW);
+
   ctx.fillStyle = 'rgba(12,11,20,0.62)';
-  roundRect(ctx, 14, 12, 96, 30, 8);
+  roundRect(ctx, 14, 12, badgeW, 30, 8);
   ctx.fill();
   ctx.strokeStyle = 'rgba(214,178,106,0.35)';
   ctx.lineWidth = 1.5;
-  roundRect(ctx, 14, 12, 96, 30, 8);
+  roundRect(ctx, 14, 12, badgeW, 30, 8);
   ctx.stroke();
 
   ctx.fillStyle = C.gold;
@@ -1126,10 +1157,7 @@ function drawCanvasHud(ctx, state, fx, time) {
   ctx.arc(34, 27, 5.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = C.goldL;
-  ctx.font = '700 15px "Microsoft YaHei", system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(state.gold), 52, 28);
+  ctx.fillText(goldText, 52, 28);
   ctx.restore();
 
   // 波次脉冲提示
@@ -1325,10 +1353,8 @@ function detectChanges(fx, state, dt) {
   const status = state.status;
   if (status !== fx.lastStatus) {
     if (status === 'won') {
-      fx.victory = 1;
       playSound('win');
     } else if (status === 'lost') {
-      fx.defeat = 1;
       playSound('lose');
     }
     fx.lastStatus = status;
@@ -1362,15 +1388,10 @@ function syncHud(state) {
   const waveRatio = clamp(state.wave / state.maxWave, 0, 1);
 
   hud.style.setProperty('--hp-ratio', hpRatio.toFixed(3));
-  hud.style.setProperty('--hp-percent', `${(hpRatio * 100).toFixed(1)}%`);
   hud.style.setProperty('--energy-ratio', energyRatio.toFixed(3));
-  hud.style.setProperty('--energy-max', String(Math.max(1, state.maxEnergy)));
   hud.style.setProperty('--wave-ratio', waveRatio.toFixed(3));
-  hud.style.setProperty('--wave-percent', `${(waveRatio * 100).toFixed(1)}%`);
 
   hud.classList.toggle('is-critical', hpRatio <= 0.3 && state.wallHp > 0);
-  hud.classList.toggle('is-over', state.status === 'won' || state.status === 'lost');
-  hud.classList.toggle('is-running', state.status === 'running');
 
   const body = document.body;
   if (body) {
@@ -1651,6 +1672,11 @@ function installGlobalListeners() {
   document.addEventListener(
     'keydown',
     (event) => {
+      // 按住 M 会连发 keydown；忽略系统的重复事件，避免静音状态被反复翻转。
+      if (event.repeat) return;
+      // 输入框里打字时不抢按键。
+      const tag = event.target && event.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
       if (event.key && event.key.toLowerCase() === 'm') toggleMute();
     },
     true
