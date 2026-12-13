@@ -1,38 +1,819 @@
-* { box-sizing: border-box; }
+/* D 负责：界面样式。
+ *
+ * 边界：
+ *   - 只用 index.html 里已有的 ID / class（#hud / #wall-hp / #wave-info / #energy-info /
+ *     #next-wave / #toggle-pause / #restart / #battlefield / #hand / .card）。
+ *   - HUD 的文字仍由 main.js 写 textContent；这里只给它们套外观，并把 --hp-ratio 等
+ *     CSS 变量（render.js 每帧写入）映射成血条 / 圆点 / 进度条。
+ *   - 运行时新增的元素统一 lw-* 前缀：.lw-audio、.lw-overlay、.hand-hint、.card-* 等。
+ */
+
+/* ---------------------------------------------------------------- 色彩规范 */
+:root {
+  --ink: #12101a;
+  --ink-soft: #1b1927;
+  --panel: #22202f;
+  --panel-hi: #2c2a3c;
+  --line: #3a3648;
+  --line-soft: #2e2b3c;
+  --text: #e8e6f0;
+  --text-dim: #9a97ad;
+  --text-mute: #6f6c80;
+  --gold: #d6b26a;
+  --gold-hi: #eed294;
+  --ok: #6ee7b7;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --ice: #93c5fd;
+  --shadow: 0 10px 24px rgba(6, 5, 12, 0.55);
+
+  --font: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", system-ui, -apple-system, sans-serif;
+  --num: "Bahnschrift", "DIN Alternate", "Segoe UI", var(--font);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ink);
+}
 
 body {
   margin: 0;
-  font-family: "Microsoft YaHei", sans-serif;
-  background: #1f2430;
-  color: #e8e8e8;
+  min-height: 100vh;
+  font-family: var(--font);
+  color: var(--text);
+  background:
+    radial-gradient(1100px 560px at 50% -12%, rgba(96, 86, 140, 0.28), transparent 62%),
+    radial-gradient(760px 420px at 92% 8%, rgba(214, 178, 106, 0.08), transparent 60%),
+    linear-gradient(180deg, #14121f 0%, #0e0d15 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  /* 轻微噪点，压掉大面积渐变的塑料感 */
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 1px, transparent 1px 4px);
+  z-index: 0;
 }
 
 #app {
-  max-width: 900px;
-  margin: 24px auto;
-  padding: 16px;
+  position: relative;
+  z-index: 1;
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 26px 20px 40px;
 }
 
+/* ---------------------------------------------------------------- HUD */
 #hud {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
   margin-bottom: 12px;
   font-size: 14px;
+  --hp-ratio: 1;
+  --energy-ratio: 1;
+  --energy-max: 3;
+  --wave-ratio: 0;
 }
 
+/* 三个数值块共用的外壳 */
+#wall-hp,
+#wave-info,
+#energy-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--panel-hi), var(--panel));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow);
+  color: var(--text);
+  font-family: var(--num);
+  font-size: 13px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* 底部进度条：由 render.js 写入的 CSS 变量驱动 */
+#wall-hp::after,
+#wave-info::after,
+#energy-info::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  transform-origin: left center;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+#wall-hp::after {
+  transform: scaleX(var(--hp-ratio));
+  background: var(--ok);
+}
+
+#wave-info::after {
+  transform: scaleX(var(--wave-ratio));
+  background: var(--ice);
+}
+
+#energy-info::after {
+  transform: scaleX(var(--energy-ratio));
+  background: var(--gold);
+}
+
+/* 血量块左侧的小盾牌 + 状态色 */
+#wall-hp {
+  padding-left: 34px;
+  color: var(--ok);
+}
+
+#wall-hp::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 14px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: currentColor;
+  opacity: 0.9;
+  clip-path: polygon(50% 0%, 100% 18%, 100% 56%, 50% 100%, 0% 56%, 0% 18%);
+}
+
+#hud.is-critical #wall-hp {
+  color: var(--danger);
+  animation: hp-pulse 1.1s ease-in-out infinite;
+}
+
+#hud.is-critical #wall-hp::after {
+  background: var(--danger);
+}
+
+/* 波次块 */
+#wave-info {
+  color: var(--ice);
+}
+
+/* 费用块：圆点由 --energy-ratio 与 --energy-max 推出来，纯装饰 */
+#energy-info {
+  color: var(--gold);
+  padding-left: 30px;
+}
+
+#energy-info::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  box-shadow: 0 0 10px rgba(214, 178, 106, 0.45);
+}
+
+/* ---------------------------------------------------------------- 按钮 */
+#hud button {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, #332f45, #262335);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 14px rgba(6, 5, 12, 0.4);
+  transition: transform 0.12s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+#hud button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(214, 178, 106, 0.55);
+  background: linear-gradient(180deg, #3d3854, #2c2940);
+}
+
+#hud button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.99);
+}
+
+#hud button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* 「开始下一波」是主行动，给一点金色 */
+#next-wave {
+  border-color: rgba(214, 178, 106, 0.5);
+  background: linear-gradient(180deg, #4a3f2e, #33291f);
+  color: var(--gold-hi);
+}
+
+#next-wave:hover:not(:disabled) {
+  background: linear-gradient(180deg, #5b4d36, #3d3223);
+  box-shadow: 0 0 0 1px rgba(214, 178, 106, 0.28), 0 8px 18px rgba(214, 178, 106, 0.16);
+}
+
+/* 禁用态（main.js 依 game.status 设 disabled，这里负责长得像样） */
+#hud button:disabled {
+  cursor: not-allowed;
+  color: var(--text-mute);
+  border-color: var(--line-soft);
+  background: linear-gradient(180deg, #26232f, #201d29);
+  box-shadow: none;
+  opacity: 0.7;
+  filter: grayscale(0.4);
+}
+
+body.lw-status-won #next-wave,
+body.lw-status-lost #next-wave {
+  opacity: 0.45;
+}
+
+/* 暂停状态：给整块界面一点视觉降噪 */
+body.lw-paused #battlefield {
+  filter: saturate(0.75) brightness(0.9);
+}
+
+/* ---------------------------------------------------------------- 战场 */
 #battlefield {
   display: block;
   width: 100%;
-  background: #2c3342;
-  border: 1px solid #4a5468;
+  height: auto;
+  aspect-ratio: 800 / 480;
+  border-radius: 14px;
+  border: 1px solid #3f3a52;
+  background: #1a1826;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    inset 0 0 60px rgba(0, 0, 0, 0.45),
+    0 18px 44px rgba(6, 5, 12, 0.6);
+  cursor: default;
+  touch-action: none;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease, filter 0.18s ease;
 }
 
+/* 拖拽中：高亮整个可放置区域 */
+#battlefield.lw-drop-target {
+  border-color: rgba(110, 231, 183, 0.45);
+  box-shadow:
+    0 0 0 1px rgba(110, 231, 183, 0.25),
+    0 0 32px rgba(110, 231, 183, 0.18),
+    0 18px 44px rgba(6, 5, 12, 0.6);
+}
+
+#battlefield.lw-drop-hover {
+  border-color: rgba(110, 231, 183, 0.75);
+  box-shadow:
+    0 0 0 2px rgba(110, 231, 183, 0.35),
+    0 0 46px rgba(110, 231, 183, 0.24),
+    0 18px 44px rgba(6, 5, 12, 0.6);
+}
+
+body.lw-dragging {
+  cursor: grabbing;
+}
+
+body.lw-dragging #battlefield {
+  cursor: crosshair;
+}
+
+body.lw-dragging .card:not(:active) {
+  transition: opacity 0.16s ease, filter 0.16s ease;
+}
+
+/* ---------------------------------------------------------------- 手牌 */
 #hand {
+  position: relative;
   display: flex;
-  gap: 8px;
-  min-height: 120px;
-  margin-top: 12px;
+  gap: 12px;
+  min-height: 168px;
+  margin-top: 14px;
+  padding: 4px 2px 8px;
+  align-items: stretch;
 }
 
-/* TODO: 卡牌样式、拖拽反馈、动画与响应式布局 */
+/* 空手牌时的占位：真实手牌没有牌时撑住版面，免得战场跳动 */
+#hand[data-count="0"]::after {
+  content: "手牌区";
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  color: var(--text-mute);
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+.card {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 200px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid #46425c;
+  background: linear-gradient(180deg, #2b2839 0%, #201e2b 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 22px rgba(6, 5, 12, 0.5);
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-drag: element;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(214, 178, 106, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 28px rgba(6, 5, 12, 0.6);
+}
+
+.card:active {
+  cursor: grabbing;
+  transform: translateY(-2px) scale(0.99);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+/* 卡面插画 */
+.card-art {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: linear-gradient(180deg, #2c2a3c, #1b1927);
+  border-bottom: 1px solid #3d3950;
+}
+
+.card-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+  transform: scale(1.02);
+  transition: transform 0.3s ease, filter 0.2s ease;
+}
+
+.card:hover .card-art img {
+  transform: scale(1.08);
+}
+
+/* 插画底部渐隐，保证叠上去的文字不会被画吃掉 */
+.card-art::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 46%;
+  background: linear-gradient(180deg, transparent, rgba(18, 16, 26, 0.92));
+  pointer-events: none;
+}
+
+/* 费用徽章 */
+.card-cost {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(238, 210, 148, 0.9);
+  background: radial-gradient(circle at 35% 30%, #5b4a2c, #241d13);
+  color: var(--gold-hi);
+  font-family: var(--num);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 4px 10px rgba(6, 5, 12, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* 文字区 */
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px 6px;
+  min-height: 0;
+}
+
+.card-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 类型标签 */
+.card-type {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px 8px;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-mute);
+}
+
+.card-type svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.card[data-type="tower"] .card-type {
+  color: rgba(110, 231, 183, 0.85);
+}
+
+.card[data-type="effect"] .card-type {
+  color: rgba(147, 197, 253, 0.85);
+}
+
+/* 费用不够：灰度 + 半透明 + 禁止拖拽感 */
+.card.is-locked {
+  filter: grayscale(0.85) brightness(0.72);
+  opacity: 0.66;
+  border-color: #34303f;
+}
+
+.card.is-locked:hover {
+  transform: translateY(-2px);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.card.is-locked .card-cost {
+  border-color: rgba(248, 113, 113, 0.75);
+  color: #ffb4b4;
+  background: radial-gradient(circle at 35% 30%, #4a2626, #1f1214);
+}
+
+.card.is-locked::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 0, 0, 0.16) 0 6px,
+    rgba(0, 0, 0, 0) 6px 12px
+  );
+  pointer-events: none;
+}
+
+/* 拖拽中：原位置留一个淡淡的轮廓 */
+body.lw-dragging .card {
+  opacity: 0.75;
+}
+
+/* 示例手牌标记（等 C 组 cards.json 接上后自动消失） */
+.card-demo-tag {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(214, 178, 106, 0.45);
+  background: rgba(18, 16, 26, 0.75);
+  color: var(--gold);
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.hand-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -20px;
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.6px;
+  color: var(--text-mute);
+}
+
+/* ---------------------------------------------------------------- 音效开关（运行时插入 #app） */
+.lw-audio {
+  position: absolute;
+  top: 30px;
+  right: 20px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--panel-hi), var(--panel));
+  color: var(--text-dim);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow);
+  transition: color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.lw-audio:hover {
+  color: var(--gold);
+  border-color: rgba(214, 178, 106, 0.5);
+  transform: translateY(-1px);
+}
+
+.lw-audio svg {
+  width: 17px;
+  height: 17px;
+}
+
+.lw-audio.is-muted {
+  color: var(--text-mute);
+}
+
+/* ---------------------------------------------------------------- 胜负遮罩 */
+.lw-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(600px 400px at 50% 45%, rgba(24, 20, 38, 0.72), rgba(8, 7, 14, 0.92));
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.28s ease, visibility 0.28s ease;
+}
+
+.lw-overlay.is-visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.lw-overlay-card {
+  width: min(440px, 100%);
+  padding: 30px 28px 24px;
+  text-align: center;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, #292637, #1a1824);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transform: translateY(10px) scale(0.98);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lw-overlay.is-visible .lw-overlay-card {
+  transform: translateY(0) scale(1);
+}
+
+.lw-overlay-kicker {
+  margin: 0 0 6px;
+  font-family: var(--num);
+  font-size: 11px;
+  letter-spacing: 4px;
+  color: var(--text-mute);
+}
+
+.lw-overlay-title {
+  margin: 0 0 8px;
+  font-size: 26px;
+  letter-spacing: 2px;
+}
+
+.lw-overlay.is-won .lw-overlay-title {
+  color: var(--gold-hi);
+  text-shadow: 0 0 26px rgba(214, 178, 106, 0.35);
+}
+
+.lw-overlay.is-lost .lw-overlay-title {
+  color: #ff9c9c;
+  text-shadow: 0 0 26px rgba(248, 113, 113, 0.3);
+}
+
+.lw-overlay-sub {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-dim);
+}
+
+.lw-overlay-hint {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12px;
+  letter-spacing: 0.6px;
+  color: var(--text-mute);
+}
+
+body.lw-gameover #battlefield {
+  filter: saturate(0.8);
+}
+
+/* ---------------------------------------------------------------- 动画 */
+@keyframes hp-pulse {
+  0%, 100% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 0 rgba(248, 113, 113, 0.35);
+  }
+  50% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 4px rgba(248, 113, 113, 0.12);
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.card {
+  animation: card-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .lw-overlay,
+  .lw-overlay-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------- 响应式 */
+@media (max-width: 880px) {
+  #app {
+    padding: 18px 14px 32px;
+  }
+
+  #hud {
+    gap: 8px;
+  }
+
+  #wall-hp,
+  #wave-info,
+  #energy-info {
+    height: 36px;
+    font-size: 12px;
+    padding-right: 11px;
+  }
+
+  #hud button {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .lw-audio {
+    top: 22px;
+    right: 14px;
+    width: 30px;
+    height: 30px;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 窄屏：手牌横向滑动，别把卡压成一条缝 */
+  #hand {
+    overflow-x: auto;
+    overflow-y: visible;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 12px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(214, 178, 106, 0.35) transparent;
+  }
+
+  #hand::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  #hand::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: rgba(214, 178, 106, 0.35);
+  }
+
+  .card {
+    flex: 0 0 168px;
+    max-width: none;
+    scroll-snap-align: start;
+  }
+
+  .card-desc {
+    -webkit-line-clamp: 3;
+  }
+}
+
+@media (max-width: 520px) {
+  #app {
+    padding: 12px 10px 28px;
+  }
+
+  #hud {
+    gap: 6px;
+    padding-right: 44px; /* 给右上角音效按钮让位 */
+  }
+
+  #wall-hp,
+  #wave-info,
+  #energy-info {
+    flex: 1 1 auto;
+    justify-content: center;
+    height: 34px;
+    font-size: 11px;
+    padding: 0 8px;
+    letter-spacing: 0;
+  }
+
+  #wall-hp {
+    padding-left: 26px;
+  }
+
+  #wall-hp::before {
+    left: 9px;
+    width: 11px;
+    height: 13px;
+  }
+
+  #energy-info {
+    padding-left: 24px;
+  }
+
+  #energy-info::before {
+    left: 9px;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+  }
+
+  #hud button {
+    flex: 1 1 auto;
+    height: 34px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  #battlefield {
+    border-radius: 10px;
+  }
+
+  .card {
+    flex: 0 0 min(58%, 190px);
+  }
+
+  .card-name {
+    font-size: 13px;
+  }
+
+  .lw-audio {
+    top: 14px;
+    right: 10px;
+  }
+}
