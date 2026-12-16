@@ -1,36 +1,586 @@
-// B 负责：战斗核心。只处理逻辑，不碰 DOM 和 Canvas。
+// B 负责：战斗核心。纯逻辑，不碰任何界面 / 画布接口，可在 Node 里单独跑测试。
+//
+// 对外契约（与 src/types.js 完全一致）：
+//   createGame() -> GameState
+//   updateGame(game, dt) -> void
+//   placeTower(game, configId, x, y) -> boolean
+//   startWave(game) -> void
+//   getState(game) -> GameState
+//
+// 额外导出（给 C 的 playCard 调用卡牌效果，已在 PR 描述里告知 A 和 C）：
+//   applyEffect(game, effect, value, target) -> number | boolean
+//     'hasteTowers'  全体塔攻速 ×1.5，持续 value 秒（value 缺省为 5 秒）
+//     'nukeEnemies'  全场敌人各扣 value 点血（缺省 15），死亡照常结算金币，返回击杀数
+//     'upgradeTower' 升级 target 附近最近的一座塔：damage×1.5、range+20、level+1，返回是否成功
+//
+// 在 GameState 上新增的字段（不改契约原字段，只做追加）：
+//   game.buffs        { hasteUntil }        —— 全体加速的结束时刻（绝对秒，和 elapsed 比较）
+//   game.spawnQueue   [{ at, configId }]    —— 本波还没出生的敌人队列，at 为出生时刻
+//   game.nextIds      { tower, enemy }      —— 递增 id 计数
+// 在 Tower 上新增：damage / range / fireRate / level / kind / color / name
+//   （建塔时从 towers.json 复制，升级「修复工事」只改这座塔自己的数值，不碰配置表）
+// 在 Enemy 上新增：name / baseSpeed / progress / slowUntil / reward / leakDamage / color
+//   —— speed 字段始终是「当前实际速度」，减速时变为 baseSpeed×0.6，到期后恢复
+
+import towersData from '../data/towers.json' with { type: 'json' };
+import enemiesData from '../data/enemies.json' with { type: 'json' };
+import wavesData from '../data/waves.json' with { type: 'json' };
+
+/* ------------------------------ 常量 / 数值 ------------------------------ */
+
+export const FIELD_WIDTH = 800;
+export const FIELD_HEIGHT = 480;
+
+const INITIAL_WALL_HP = 20;
+const MAX_WAVE = 10;
+const INITIAL_GOLD = 10;
+
+// 地图路径：按群里确认的「保卫萝卜」蛇形折线模板 —— 敌人从右上角入口进场，
+// 沿三条横向通道来回折返，终点「家 / 城墙」在左下角。通道间距 120px，
+// 中间留出的两条空带（y=170、y=290）刚好能放塔、同时覆盖上下两条通道。
+const MAP_PATH = Object.freeze([
+  Object.freeze({ x: 800, y: 110 }),   // 入口（画面右侧边缘，向左进场）
+  Object.freeze({ x: 150, y: 110 }),   // 第一通道：向左
+  Object.freeze({ x: 150, y: 230 }),   // 右端折返向下
+  Object.freeze({ x: 650, y: 230 }),   // 第二通道：向右
+  Object.freeze({ x: 650, y: 350 }),   // 左端折返向下
+  Object.freeze({ x: 150, y: 350 })    // 第三通道：向左 → 城墙（家）
+]);
+
+// 建塔位置约束（与 render.js 拖拽预览的判定保持一致：离路径 <40 或离已有塔 <34 的位置预览是红的）
+const PATH_CLEARANCE = 40;   // 塔中心到路径折线的最短距离必须 ≥ 40px
+const TOWER_GAP = 34;        // 塔与塔中心距必须 ≥ 34px
+const EDGE_MARGIN = 18;      // 塔中心不能贴边
+
+// 特殊效果参数
+const HASTE_FACTOR = 1.5;      // 全体加速：攻速 ×1.5
+const HASTE_DURATION = 5;      // 默认持续 5 秒
+const SLOW_FACTOR = 0.6;       // 冰塔减速：速度降到 60%
+const SLOW_DURATION = 2;       // 持续 2 秒
+const SPLASH_RADIUS = 40;      // 炮塔：命中点 40px 内全部受伤
+const UPGRADE_RADIUS = 40;     // 修复工事：target 周围 40px 内找最近的塔
+const UPGRADE_DAMAGE_MULT = 1.5;
+const UPGRADE_RANGE_BONUS = 20;
+
+// 子弹飞行速度（像素/秒），按塔的类型区分
+const PROJECTILE_SPEED = { arrow: 480, cannon: 280, ice: 360 };
+
+// 漏怪扣城防：enemies.json 暂无该字段，先按规则文档写一张小表；
+// 若以后 C 在配置里补了 leakDamage 字段，优先读配置。
+const LEAK_DAMAGE = { grunt: 1, runner: 1, brute: 3 };
+
+/* ------------------------------ 配置读取 ------------------------------ */
+
+/** 把数组 / 对象形式的配置统一成 Map<id, config>，对 C 后续调整格式更宽容。 */
+function toConfigMap(data) {
+  const map = new Map();
+  const list = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : Object.values(data || {});
+  for (const item of list) {
+    if (item && item.id !== undefined) map.set(String(item.id), item);
+  }
+  return map;
+}
+
+const towerConfigs = toConfigMap(towersData);
+const enemyConfigs = toConfigMap(enemiesData);
+
+function getWaveConfig(wave) {
+  const list = Array.isArray(wavesData) ? wavesData : Array.isArray(wavesData?.waves) ? wavesData.waves : [];
+  return list.find((w) => Number(w?.wave) === Number(wave)) || null;
+}
+
+/** 塔的流派：优先读配置里的 kind，否则按 id / 名字判断 1=箭塔 2=炮塔 3=冰塔。 */
+function getTowerKind(cfg) {
+  const raw = String(cfg.kind || cfg.type || '').toLowerCase();
+  if (raw.includes('cannon') || raw.includes('splash') || raw.includes('炮')) return 'cannon';
+  if (raw.includes('ice') || raw.includes('slow') || raw.includes('冰')) return 'ice';
+  if (raw.includes('arrow') || raw.includes('箭')) return 'arrow';
+  const id = String(cfg.id);
+  const name = String(cfg.name || '');
+  if (id === '2' || name.includes('炮')) return 'cannon';
+  if (id === '3' || name.includes('冰')) return 'ice';
+  return 'arrow';
+}
+
+/* ------------------------------ 几何工具 ------------------------------ */
+
+/** 点到线段的最短距离：建塔时判断「是否压在路径上」用。 */
+export function pointToSegmentDistance(px, py, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return Math.hypot(px - a.x, py - a.y);
+  let t = ((px - a.x) * dx + (py - a.y) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const cx = a.x + t * dx;
+  const cy = a.y + t * dy;
+  return Math.hypot(px - cx, py - cy);
+}
+
+/** 点到整条折线路径的最短距离（逐段取最小）。 */
+export function distanceToPath(path, x, y) {
+  let best = Infinity;
+  for (let i = 1; i < path.length; i += 1) {
+    const d = pointToSegmentDistance(x, y, path[i - 1], path[i]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/* ------------------------------ 创建游戏 ------------------------------ */
 
 /** @returns {import('./types.js').GameState} */
 export function createGame() {
   return {
-    wallHp: 20,
+    // —— types.js 契约字段 ——
+    wallHp: INITIAL_WALL_HP,
+    maxWallHp: INITIAL_WALL_HP,
     wave: 0,
-    gold: 10,
-    enemies: [],
+    maxWave: MAX_WAVE,
+    gold: INITIAL_GOLD,
+    path: MAP_PATH.map((p) => ({ x: p.x, y: p.y })),
     towers: [],
+    enemies: [],
     projectiles: [],
-    path: []
+    status: 'ready',
+    elapsed: 0,
+    // —— 战斗核心自用的追加字段 ——
+    buffs: { hasteUntil: 0 },
+    spawnQueue: [],
+    nextIds: { tower: 1, enemy: 1 }
   };
-}
-
-/** @param {import('./types.js').GameState} game */
-export function updateGame(game, dt) {
-  // TODO: 敌人沿 path 移动、塔索敌、子弹飞行、伤害结算、胜负判定
-}
-
-/** @param {import('./types.js').GameState} game */
-export function placeTower(game, towerId, x, y) {
-  // TODO: 校验费用与位置，创建塔
-  return false;
-}
-
-/** @param {import('./types.js').GameState} game */
-export function startWave(game) {
-  // TODO: 按 waves.json 生成敌人
-  game.wave += 1;
 }
 
 /** @param {import('./types.js').GameState} game */
 export function getState(game) {
   return game;
+}
+
+/* ------------------------------ 波次与出怪 ------------------------------ */
+
+/**
+ * 开下一波：波次 +1、状态置 running，并按 waves.json 把每种敌人的出生时刻排进队列。
+ * 同一波里多种敌人「并行」计时：每种的第一只都在开波瞬间出生，之后各自按 interval 递增。
+ * @param {import('./types.js').GameState} game
+ */
+export function startWave(game) {
+  if (!game || !Array.isArray(game.path) || game.path.length < 2) return;
+  if (game.status === 'won' || game.status === 'lost' || game.status === 'running') return;
+  if (game.wave >= game.maxWave) return;
+
+  game.wave += 1;
+  game.status = 'running';
+
+  const waveCfg = getWaveConfig(game.wave);
+  const groups = Array.isArray(waveCfg?.enemies) ? waveCfg.enemies : [];
+  const queue = [];
+  for (const group of groups) {
+    const count = Math.max(0, Math.floor(Number(group?.count) || 0));
+    const interval = Number.isFinite(Number(group?.interval)) && Number(group.interval) > 0
+      ? Number(group.interval)
+      : 1;
+    for (let i = 0; i < count; i += 1) {
+      // 走在前面的先出生：第 i 只在该类型首只出生后 i×interval 秒出现
+      queue.push({ at: game.elapsed + i * interval, configId: String(group.id) });
+    }
+  }
+  queue.sort((a, b) => a.at - b.at);
+  game.spawnQueue = queue;
+
+  // 立刻把「出生时刻已到」的敌人（即每种的第一只）放进场上：
+  // main.js 开波 0.5 秒后会检查 enemies.length===0 判波次结束，首只必须马上在场。
+  spawnDueEnemies(game);
+}
+
+function spawnDueEnemies(game) {
+  const queue = game.spawnQueue;
+  if (!Array.isArray(queue) || queue.length === 0) return;
+  while (queue.length > 0 && queue[0].at <= game.elapsed + 1e-9) {
+    const item = queue.shift();
+    spawnEnemy(game, item.configId);
+  }
+}
+
+function spawnEnemy(game, configId) {
+  const cfg = enemyConfigs.get(String(configId));
+  if (!cfg) return null;
+  const start = game.path[0];
+  const hp = Math.max(1, Number(cfg.hp) || 1);
+  const speed = Math.max(0, Number(cfg.speed) || 0);
+  const enemy = {
+    id: `e${game.nextIds.enemy}`,
+    configId: String(cfg.id),
+    name: cfg.name || String(cfg.id),
+    x: start.x,
+    y: start.y,
+    hp,
+    maxHp: hp,
+    speed,
+    baseSpeed: speed,
+    pathIndex: 0,
+    progress: 0,
+    slowUntil: 0,
+    reward: Number(cfg.reward) || 0,
+    leakDamage: Math.max(1, Number(cfg.leakDamage ?? LEAK_DAMAGE[String(cfg.id)] ?? 1)),
+    color: cfg.color
+  };
+  game.nextIds.enemy += 1;
+  game.enemies.push(enemy);
+  return enemy;
+}
+
+/* ------------------------------ 主更新循环 ------------------------------ */
+
+/**
+ * 每帧调用一次。dt 单位为秒（main.js 已限制 ≤0.05）。
+ * 顺序：出怪 → 敌人移动/漏怪 → 塔索敌开火 → 子弹飞行命中 → 清理死亡 → 胜负判定。
+ * @param {import('./types.js').GameState} game
+ * @param {number} dt
+ */
+export function updateGame(game, dt) {
+  if (!game || !Array.isArray(game.path) || game.path.length < 2) return;
+  if (!Number.isFinite(dt) || dt <= 0) return;
+  if (game.status === 'won' || game.status === 'lost') return;
+
+  game.spawnQueue = Array.isArray(game.spawnQueue) ? game.spawnQueue : [];
+  if (!game.buffs) game.buffs = { hasteUntil: 0 };
+  if (!game.nextIds) game.nextIds = { tower: 1, enemy: 1 };
+
+  game.elapsed += dt;
+
+  // 1. 到点的敌人出生
+  spawnDueEnemies(game);
+
+  // 2. 敌人沿路径移动
+  updateEnemies(game, dt);
+
+  // 3. 城墙被突破就直接判负，不再让塔开火
+  if (game.wallHp <= 0) {
+    game.wallHp = 0;
+    game.status = 'lost';
+    return;
+  }
+
+  // 4. 塔索敌开火
+  updateTowers(game, dt);
+
+  // 5. 子弹飞行与伤害结算
+  updateProjectiles(game, dt);
+
+  // 6. 清理死亡敌人并结算金币
+  cleanupDeadEnemies(game);
+
+  // 7. 胜负判定：城防归零 → lost；最后一波清空且城防剩余 → won
+  if (game.wallHp <= 0) {
+    game.wallHp = 0;
+    game.status = 'lost';
+    return;
+  }
+  if (game.wave >= game.maxWave && game.spawnQueue.length === 0 && game.enemies.length === 0) {
+    game.status = 'won';
+  }
+}
+
+/* ------------------------------ 敌人移动 ------------------------------ */
+
+function updateEnemies(game, dt) {
+  const path = game.path;
+  const lastIndex = path.length - 1;
+  const keep = [];
+
+  for (const enemy of game.enemies) {
+    // 减速到期自动恢复；enemy.speed 始终存「当前实际速度」
+    if (enemy.slowUntil && game.elapsed >= enemy.slowUntil) enemy.slowUntil = 0;
+    enemy.speed = enemy.slowUntil > game.elapsed ? enemy.baseSpeed * SLOW_FACTOR : enemy.baseSpeed;
+
+    let remaining = enemy.speed * dt;
+    let reachedEnd = false;
+
+    // 沿折线一段一段往前走：每段算「还能在当前线段上走多远」，
+    // 走完就把 pathIndex +1 并把多出来的路程带进下一段，保证拐弯处速度不丢。
+    while (remaining > 0) {
+      if (enemy.pathIndex >= lastIndex) {
+        reachedEnd = true;
+        break;
+      }
+      const a = path[enemy.pathIndex];
+      const b = path[enemy.pathIndex + 1];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (segLen === 0) {
+        enemy.pathIndex += 1;
+        continue;
+      }
+      const curDist = Math.hypot(enemy.x - a.x, enemy.y - a.y);
+      const left = Math.max(0, segLen - curDist);
+      if (remaining < left) {
+        const nx = (b.x - a.x) / segLen;
+        const ny = (b.y - a.y) / segLen;
+        enemy.x += nx * remaining;
+        enemy.y += ny * remaining;
+        enemy.progress += remaining;
+        remaining = 0;
+      } else {
+        remaining -= left;
+        enemy.progress += left;
+        enemy.x = b.x;
+        enemy.y = b.y;
+        enemy.pathIndex += 1;
+      }
+    }
+
+    if (reachedEnd) {
+      // 走到城墙：按敌人类型扣城防，自己移出数组；wallHp 不会小于 0
+      game.wallHp = Math.max(0, game.wallHp - enemy.leakDamage);
+      continue;
+    }
+    keep.push(enemy);
+  }
+
+  game.enemies = keep;
+}
+
+/* ------------------------------ 塔：索敌与开火 ------------------------------ */
+
+/** 当前攻速倍率：在 buffs.hasteUntil 之前为 1.5 倍，否则 1 倍。 */
+function getHasteMultiplier(game) {
+  return game.elapsed < (game.buffs?.hasteUntil ?? 0) ? HASTE_FACTOR : 1;
+}
+
+/**
+ * 索敌优先级：射程内 progress 最大的敌人 —— 也就是沿路径走得最远、离城墙最近的那个。
+ * 先打离城墙最近的，能最大限度减少漏怪；progress 相同则保留先遇到的。
+ */
+function findTarget(game, tower) {
+  let best = null;
+  for (const enemy of game.enemies) {
+    if (enemy.hp <= 0) continue;
+    const dist = Math.hypot(enemy.x - tower.x, enemy.y - tower.y);
+    if (dist > tower.range) continue;
+    if (!best || enemy.progress > best.progress) best = enemy;
+  }
+  return best;
+}
+
+function updateTowers(game, dt) {
+  const haste = getHasteMultiplier(game);
+  for (const tower of game.towers) {
+    tower.cooldown = Math.max(0, (Number(tower.cooldown) || 0) - dt * haste);
+    if (tower.cooldown > 0) continue;
+
+    const target = findTarget(game, tower);
+    if (!target) {
+      tower.cooldown = 0;
+      continue;
+    }
+
+    // cooldown 是「距离下一次开火还差多少秒」：接下来要等 1 / 每秒攻击次数
+    const fireRate = Math.max(0.01, Number(tower.fireRate) || 1);
+    tower.cooldown = 1 / fireRate;
+
+    game.projectiles.push({
+      x: tower.x,
+      y: tower.y,
+      targetX: target.x,
+      targetY: target.y,
+      damage: tower.damage,
+      speed: PROJECTILE_SPEED[tower.kind] || PROJECTILE_SPEED.arrow,
+      kind: tower.kind,
+      splashRadius: SPLASH_RADIUS,
+      targetId: target.id,
+      color: tower.color
+    });
+  }
+}
+
+/* ------------------------------ 子弹：飞行与结算 ------------------------------ */
+
+function findEnemyById(game, id) {
+  for (const enemy of game.enemies) {
+    if (enemy.id === id && enemy.hp > 0) return enemy;
+  }
+  return null;
+}
+
+function damageEnemy(enemy, amount) {
+  if (!enemy || enemy.hp <= 0) return;
+  enemy.hp = Math.max(0, enemy.hp - Math.max(0, Number(amount) || 0));
+}
+
+function updateProjectiles(game, dt) {
+  const keep = [];
+  for (const proj of game.projectiles) {
+    // 追踪弹：目标还活着就更新瞄准点，目标已死则飞向最后记录的位置
+    const target = proj.targetId !== undefined ? findEnemyById(game, proj.targetId) : null;
+    if (target) {
+      proj.targetX = target.x;
+      proj.targetY = target.y;
+    }
+
+    const dx = proj.targetX - proj.x;
+    const dy = proj.targetY - proj.y;
+    const dist = Math.hypot(dx, dy);
+    const step = (Number(proj.speed) || 300) * dt;
+
+    if (dist > step && dist > 1e-6) {
+      proj.x += (dx / dist) * step;
+      proj.y += (dy / dist) * step;
+      keep.push(proj);
+      continue;
+    }
+
+    // 命中：结算伤害
+    proj.x = proj.targetX;
+    proj.y = proj.targetY;
+    resolveHit(game, proj, target);
+  }
+  game.projectiles = keep;
+}
+
+/**
+ * 伤害结算：
+ *  - 箭塔 arrow ：只打主目标
+ *  - 冰塔 ice   ：打主目标并让它减速 40%（slowUntil = 当前时刻 + 2 秒），重复命中只刷新时间
+ *  - 炮塔 cannon：以命中点为圆心 40px 内所有敌人一起吃满伤害（主目标也在圈内，只结算一次）
+ */
+function resolveHit(game, proj, target) {
+  const damage = Number(proj.damage) || 0;
+  if (proj.kind === 'cannon') {
+    const radius = Number(proj.splashRadius) || SPLASH_RADIUS;
+    for (const enemy of game.enemies) {
+      if (enemy.hp <= 0) continue;
+      if (Math.hypot(enemy.x - proj.x, enemy.y - proj.y) <= radius) damageEnemy(enemy, damage);
+    }
+    return;
+  }
+
+  if (!target || target.hp <= 0) return;
+  damageEnemy(target, damage);
+  if (proj.kind === 'ice' && target.hp > 0) {
+    target.slowUntil = game.elapsed + SLOW_DURATION;
+    target.speed = target.baseSpeed * SLOW_FACTOR;
+  }
+}
+
+/** 把血量 ≤0 的敌人移出数组，同时按 reward 加金币（每只只结算一次，因为移出后再也扫不到）。 */
+function cleanupDeadEnemies(game) {
+  if (!game.enemies.some((e) => e.hp <= 0)) return;
+  const alive = [];
+  for (const enemy of game.enemies) {
+    if (enemy.hp <= 0) {
+      game.gold += Number(enemy.reward) || 0;
+    } else {
+      alive.push(enemy);
+    }
+  }
+  game.enemies = alive;
+}
+
+/* ------------------------------ 建塔 ------------------------------ */
+
+/**
+ * @param {import('./types.js').GameState} game
+ * @param {string} configId 塔配置 id（"1"/"2"/"3"），C 已把卡牌 value 转成字符串
+ * @param {number} x
+ * @param {number} y
+ * @returns {boolean} 是否建造成功
+ *
+ * 说明：塔的「费用」是卡牌费用（energy），由 C 的 playCard 扣除；towers.json 里也没有
+ * 金币价格，所以这里不扣金币，gold 只作为击杀奖励。位置校验与 D 的拖拽预览阈值一致。
+ */
+export function placeTower(game, configId, x, y) {
+  if (!game) return false;
+  if (game.status === 'won' || game.status === 'lost') return false;
+
+  const cfg = towerConfigs.get(String(configId));
+  if (!cfg) return false;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+
+  // 1. 必须在画布内（留一点边距，避免塔画一半在屏幕外）
+  if (x < EDGE_MARGIN || x > FIELD_WIDTH - EDGE_MARGIN) return false;
+  if (y < EDGE_MARGIN || y > FIELD_HEIGHT - EDGE_MARGIN) return false;
+
+  // 2. 不能压在路径上：点到折线最短距离必须 ≥ 40px
+  if (!Array.isArray(game.path) || game.path.length < 2) return false;
+  if (distanceToPath(game.path, x, y) < PATH_CLEARANCE) return false;
+
+  // 3. 不能和已有塔挤在一起：中心距 ≥ 34px
+  for (const tower of game.towers) {
+    if (Math.hypot(tower.x - x, tower.y - y) < TOWER_GAP) return false;
+  }
+
+  if (!game.nextIds) game.nextIds = { tower: 1, enemy: 1 };
+  const kind = getTowerKind(cfg);
+  const tower = {
+    id: `t${game.nextIds.tower}`,
+    configId: String(cfg.id),
+    x,
+    y,
+    cooldown: 0,
+    // 以下为追加字段：复制一份配置数值，升级只改塔对象本身
+    kind,
+    damage: Number(cfg.damage) || 0,
+    range: Number(cfg.range) || 0,
+    fireRate: Number(cfg.fireRate) || 1,
+    level: 0,
+    color: cfg.color,
+    name: cfg.name || String(cfg.id)
+  };
+  game.nextIds.tower += 1;
+  game.towers.push(tower);
+  return true;
+}
+
+/* ------------------------------ 卡牌效果入口（供 C 调用） ------------------------------ */
+
+/**
+ * 统一执行战斗类卡牌效果。
+ * @param {import('./types.js').GameState} game
+ * @param {string} effect
+ * @param {number} [value]
+ * @param {{x:number,y:number}} [target]
+ * @returns {number|boolean} nukeEnemies 返回击杀数，upgradeTower 返回是否成功，其余返回 true/false
+ */
+export function applyEffect(game, effect, value, target) {
+  if (!game) return false;
+  if (!game.buffs) game.buffs = { hasteUntil: 0 };
+  const amount = value === undefined || value === null || !Number.isFinite(Number(value)) ? null : Number(value);
+
+  switch (effect) {
+    case 'hasteTowers': {
+      // value 表示持续秒数；不传或 ≤0 时用默认 5 秒。攻速倍率固定 ×1.5。
+      const duration = amount !== null && amount > 0 ? amount : HASTE_DURATION;
+      const base = Math.max(game.elapsed, game.buffs.hasteUntil || 0);
+      game.buffs.hasteUntil = base + duration;
+      return true;
+    }
+    case 'nukeEnemies': {
+      // 全场敌人各扣 value 点血（默认 15），死亡立即清理并结算金币
+      const damage = amount !== null && amount > 0 ? amount : 15;
+      for (const enemy of game.enemies) {
+        if (enemy.hp > 0) damageEnemy(enemy, damage);
+      }
+      const killed = game.enemies.filter((e) => e.hp <= 0).length;
+      cleanupDeadEnemies(game);
+      return killed;
+    }
+    case 'upgradeTower': {
+      if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return false;
+      let nearest = null;
+      let nearestDist = Infinity;
+      for (const tower of game.towers) {
+        const d = Math.hypot(tower.x - target.x, tower.y - target.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearest = tower;
+        }
+      }
+      if (!nearest || nearestDist > UPGRADE_RADIUS) return false;
+      nearest.damage = nearest.damage * UPGRADE_DAMAGE_MULT;
+      nearest.range = nearest.range + UPGRADE_RANGE_BONUS;
+      nearest.level = (Number(nearest.level) || 0) + 1;
+      return true;
+    }
+    default:
+      return false;
+  }
 }
