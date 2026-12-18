@@ -18,12 +18,95 @@
     "description": "范围伤害，对成群敌人有效。"
   },
   {
-    "id": "repair-wall",
-    "name": "修补城墙",
-    "cost": 1,
+    "id": "machinegun",
+    "name": "机枪",
+    "cost": 2,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "4",
+    "attackArcDeg": 120,
+    "sweepArcDeg": 240,
+    "rangeBand": "medium",
+    "description": "120度射角，炮管旋转射击前方240度，射程中等。"
+  },
+  {
+    "id": "artillery",
+    "name": "火炮",
+    "cost": 4,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "5",
+    "rotation": "full",
+    "rangeBand": "far-inner-outer",
+    "description": "全角度射击，范围伤害，内外圈射程都远。"
+  },
+  {
+    "id": "flamethrower",
+    "name": "喷火器",
+    "cost": 3,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "6",
+    "attackArcDeg": 60,
+    "rotation": "full",
+    "rangeBand": "close",
+    "aoe": true,
+    "burn": true,
+    "description": "60度射角范围喷火，360度旋转，近距灼烧伤害。"
+  },
+  {
+    "id": "ice-laser",
+    "name": "冰冻激光塔",
+    "cost": 5,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "7",
+    "rotation": "full",
+    "rangeBand": "far",
+    "slow": true,
+    "description": "360度旋转射击，射程远，命中敌人冰冻减速。"
+  },
+  {
+    "id": "energy-bean",
+    "name": "能量豆",
+    "cost": 3,
     "type": "effect",
-    "effect": "healWall",
-    "value": 3,
-    "description": "恢复 3 点城防值。"
+    "effect": "dpsBuff",
+    "towerId": "8",
+    "buffMultiplier": 2,
+    "duration": 8,
+    "description": "对一个塔使用，8秒内该塔火力翻倍。"
+  },
+  {
+    "id": "volatile-bean",
+    "name": "不稳定能量豆",
+    "cost": 2,
+    "type": "effect",
+    "effect": "dpsBuff",
+    "towerId": "9",
+    "buffMultiplier": 3,
+    "duration": 6,
+    "destroyAfter": true,
+    "description": "对一个塔使用，6秒内火力×3，效果结束后损毁该塔。"
+  },
+  {
+    "id": "doom-laser",
+    "name": "毁灭激光",
+    "cost": 3,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "10",
+    "costPerShot": 2,
+    "description": "每次攻击消耗2费用，超远射程高伤害，光束穿透直线上所有敌人。"
+  },
+  {
+    "id": "heavy-machinegun",
+    "name": "重机枪",
+    "cost": 4,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "11",
+    "costPerShot": 2,
+    "description": "每次攻击消耗2费用，向扇形区域倾泻一片弹幕，弹幕可穿透敌人。"
   }
 ]
