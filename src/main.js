@@ -101,6 +101,8 @@ function checkWaveComplete() {
   if (clock - waveStartedAt < 0.5) return;
   if (game.enemies.length !== 0) return;
   game.status = 'ready';
+  // 回合开始：费用补满至上限（规则文档要求，之前遗漏）
+  cards.energy = cards.maxEnergy ?? 3;
   refillHand();
 }
 

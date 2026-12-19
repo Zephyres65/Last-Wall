@@ -6,7 +6,8 @@
     "type": "tower",
     "effect": "placeTower",
     "value": 1,
-    "description": "在空位建造一座箭塔，射速快。"
+    "range": 120,
+    "description": "在空位建造一座箭塔，射速快，单体稳定输出。"
   },
   {
     "id": "cannon-tower",
@@ -15,7 +16,18 @@
     "type": "tower",
     "effect": "placeTower",
     "value": 2,
+    "range": 100,
     "description": "范围伤害，对成群敌人有效。"
+  },
+  {
+    "id": "ice-tower",
+    "name": "冰塔",
+    "cost": 3,
+    "type": "tower",
+    "effect": "placeTower",
+    "value": 3,
+    "range": 110,
+    "description": "命中减速 40%，持续 2 秒。"
   },
   {
     "id": "repair-wall",
@@ -24,6 +36,42 @@
     "type": "effect",
     "effect": "healWall",
     "value": 3,
-    "description": "恢复 3 点城防值。"
+    "description": "立即恢复 3 点城墙耐久（不超过上限）。"
+  },
+  {
+    "id": "rally",
+    "name": "紧急征召",
+    "cost": 1,
+    "type": "effect",
+    "effect": "gainEnergy",
+    "value": 2,
+    "description": "立即获得 2 点费用，可临时超过上限。"
+  },
+  {
+    "id": "haste",
+    "name": "全体加速",
+    "cost": 2,
+    "type": "effect",
+    "effect": "haste",
+    "value": 5,
+    "description": "所有塔攻速 ×1.5，持续 5 秒。"
+  },
+  {
+    "id": "barrage",
+    "name": "火力覆盖",
+    "cost": 3,
+    "type": "effect",
+    "effect": "barrage",
+    "value": 15,
+    "description": "对场上所有敌人造成 15 点伤害。"
+  },
+  {
+    "id": "upgrade",
+    "name": "修复工事",
+    "cost": 2,
+    "type": "effect",
+    "effect": "upgrade",
+    "value": 0,
+    "description": "拖拽到一座塔上：伤害 ×1.5、射程 +20。"
   }
 ]
