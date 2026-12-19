@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave } from './game.js?v=20261219e';
-import { initCardSystem, drawCard, playCard } from './cards.js?v=20261219e';
-import { initRenderer, render } from './render.js?v=20261219e';
+import { createGame, updateGame, startWave } from './game.js?v=20261219g';
+import { initCardSystem, drawCard, playCard } from './cards.js?v=20261219g';
+import { initRenderer, render } from './render.js?v=20261219g';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -217,6 +217,17 @@ dom.canvas.addEventListener('drop', (event) => {
 });
 
 window.addEventListener('lastwall:restart-request', reset);
+
+// 手机端触屏出牌：render.js 把触摸拖拽 / 点选卡牌后的落点换算成画布坐标，
+// 通过 lastwall:cardplay 抛过来，这里统一走 C 的 playCard（和桌面端 drop 同一入口）。
+window.addEventListener('lastwall:cardplay', (event) => {
+  const detail = event && event.detail ? event.detail : {};
+  const index = Number(detail.index);
+  const x = Number(detail.x);
+  const y = Number(detail.y);
+  if (!Number.isInteger(index) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  safe('playCard', playCard, cards, index, game, { x, y });
+});
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
