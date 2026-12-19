@@ -10,6 +10,13 @@
 //   * 不改 index.html 的 DOM 结构；运行时新增的元素全部挂 lw-* 前缀，尽量不落在既有 ID 里。
 //   * 手牌只产出 .card 元素（draggable + data-index），拖拽出牌的事件委托留给 main.js。
 
+// D 侧新增的「点击塔升级」入口只调用 B 在 game.js 里已经导出的 applyEffect('upgradeTower')，
+// 不复制也不改写战斗公式；金币扣除在 D 的点击处理里完成（见 attemptTowerUpgrade）。
+import { applyEffect } from './game.js';
+// 吸附后的建塔坐标会由 render 侧的 drop 捕获直接交给 C 的 playCard（main.js 的 drop 用原始坐标，
+// 无法在合成事件里无损传回亚像素坐标）；未吸附/非法落点仍走 main.js 原来的 drop 监听。
+import { playCard } from './cards.js';
+
 // 用 new URL + import.meta.url 解析素材路径：浏览器原生支持，Vite 本地开发也支持。
 // 之前用 `import x from '*.png'` 是 Vite 专有语法，GitHub Pages 直接托管源码时
 // 浏览器会把 PNG 当 JS 模块加载（MIME 类型错误），导致整个模块加载失败白屏。
@@ -18,6 +25,31 @@ const coverUrl = asset('cover.png');
 const towerArrowUrl = asset('tower-arrow.png');
 const towerCannonUrl = asset('tower-cannon.png');
 const towerIceUrl = asset('tower-ice.png');
+const towerMachinegunUrl = asset('tower-machinegun.png');
+const towerArtilleryUrl = asset('tower-artillery.png');
+const towerFlamethrowerUrl = asset('tower-flamethrower.png');
+const towerIceLaserUrl = asset('tower-ice-laser.png');
+const towerDoomLaserUrl = asset('tower-doom-laser.png');
+const towerHeavyMachinegunUrl = asset('tower-heavy-machinegun.png');
+// 每座塔的升级形态：lv2 = 强化形态（tower.level ≥ 1），lv3 = 终极形态（tower.level ≥ 2）。
+const towerArrowLv2Url = asset('tower-arrow-lv2.png');
+const towerArrowLv3Url = asset('tower-arrow-lv3.png');
+const towerCannonLv2Url = asset('tower-cannon-lv2.png');
+const towerCannonLv3Url = asset('tower-cannon-lv3.png');
+const towerIceLv2Url = asset('tower-ice-lv2.png');
+const towerIceLv3Url = asset('tower-ice-lv3.png');
+const towerMachinegunLv2Url = asset('tower-machinegun-lv2.png');
+const towerMachinegunLv3Url = asset('tower-machinegun-lv3.png');
+const towerArtilleryLv2Url = asset('tower-artillery-lv2.png');
+const towerArtilleryLv3Url = asset('tower-artillery-lv3.png');
+const towerFlamethrowerLv2Url = asset('tower-flamethrower-lv2.png');
+const towerFlamethrowerLv3Url = asset('tower-flamethrower-lv3.png');
+const towerIceLaserLv2Url = asset('tower-ice-laser-lv2.png');
+const towerIceLaserLv3Url = asset('tower-ice-laser-lv3.png');
+const towerDoomLaserLv2Url = asset('tower-doom-laser-lv2.png');
+const towerDoomLaserLv3Url = asset('tower-doom-laser-lv3.png');
+const towerHeavyMachinegunLv2Url = asset('tower-heavy-machinegun-lv2.png');
+const towerHeavyMachinegunLv3Url = asset('tower-heavy-machinegun-lv3.png');
 const enemyGruntUrl = asset('enemy-grunt.png');
 const enemyRunnerUrl = asset('enemy-runner.png');
 const enemyBruteUrl = asset('enemy-brute.png');
@@ -29,6 +61,14 @@ const cardRallyUrl = asset('card-rally.png');
 const cardHasteUrl = asset('card-haste.png');
 const cardBarrageUrl = asset('card-barrage.png');
 const cardUpgradeUrl = asset('card-upgrade.png');
+const cardMachinegunUrl = asset('card-machinegun.png');
+const cardArtilleryUrl = asset('card-artillery.png');
+const cardFlamethrowerUrl = asset('card-flamethrower.png');
+const cardIceLaserUrl = asset('card-ice-laser.png');
+const cardEnergyBeanUrl = asset('card-energy-bean.png');
+const cardVolatileBeanUrl = asset('card-volatile-bean.png');
+const cardDoomLaserUrl = asset('card-doom-laser.png');
+const cardHeavyMachinegunUrl = asset('card-heavy-machinegun.png');
 
 /* ------------------------------------------------------------------ 常量 */
 
@@ -81,13 +121,27 @@ const TOWER_URLS = {
   ice: towerIceUrl,
   'ice-tower': towerIceUrl,
   '冰塔': towerIceUrl,
-  // ctr2333 原设计的 8 种新塔：没有专属素材，就近复用同类塔图，颜色由 towerColor 区分
-  '4': towerArrowUrl, '机枪': towerArrowUrl,
-  '5': towerCannonUrl, '火炮': towerCannonUrl,
-  '6': towerCannonUrl, '喷火器': towerCannonUrl,
-  '7': towerIceUrl, '冰冻激光塔': towerIceUrl,
-  '10': towerIceUrl, '毁灭激光': towerIceUrl,
-  '11': towerArrowUrl, '重机枪': towerArrowUrl
+  // ctr2333 原设计的 8 种新塔：2.0 起每种塔都有自己的专属立绘（见 assets/README.md）
+  '4': towerMachinegunUrl, machinegun: towerMachinegunUrl, '机枪': towerMachinegunUrl,
+  '5': towerArtilleryUrl, artillery: towerArtilleryUrl, '火炮': towerArtilleryUrl,
+  '6': towerFlamethrowerUrl, flamethrower: towerFlamethrowerUrl, '喷火器': towerFlamethrowerUrl,
+  '7': towerIceLaserUrl, 'ice-laser': towerIceLaserUrl, '冰冻激光塔': towerIceLaserUrl,
+  '10': towerDoomLaserUrl, 'doom-laser': towerDoomLaserUrl, '毁灭激光': towerDoomLaserUrl,
+  '11': towerHeavyMachinegunUrl, 'heavy-machinegun': towerHeavyMachinegunUrl, '重机枪': towerHeavyMachinegunUrl
+};
+
+// 升级形态：key 为 `${configId}:${tier}`，tier 1 = 强化形态（level ≥ 1），tier 2 = 终极形态（level ≥ 2）。
+// 只在 ensureAssets() 里按 key 预加载；towerSpriteKeys() 会优先取这里的形态图，加载失败则自动回落基础图。
+const TOWER_FORM_URLS = {
+  '1:1': towerArrowLv2Url, '1:2': towerArrowLv3Url,
+  '2:1': towerCannonLv2Url, '2:2': towerCannonLv3Url,
+  '3:1': towerIceLv2Url, '3:2': towerIceLv3Url,
+  '4:1': towerMachinegunLv2Url, '4:2': towerMachinegunLv3Url,
+  '5:1': towerArtilleryLv2Url, '5:2': towerArtilleryLv3Url,
+  '6:1': towerFlamethrowerLv2Url, '6:2': towerFlamethrowerLv3Url,
+  '7:1': towerIceLaserLv2Url, '7:2': towerIceLaserLv3Url,
+  '10:1': towerDoomLaserLv2Url, '10:2': towerDoomLaserLv3Url,
+  '11:1': towerHeavyMachinegunLv2Url, '11:2': towerHeavyMachinegunLv3Url
 };
 
 const ENEMY_URLS = {
@@ -112,15 +166,21 @@ const CARD_URLS = {
   'fire-cover': cardBarrageUrl,
   'upgrade': cardUpgradeUrl,
   'fortify': cardUpgradeUrl,
-  // ctr2333 原设计的 10 张卡：新建塔牌复用同类素材，豆子牌用增益/伤害素材兜底
-  'machinegun': cardArrowTowerUrl,
-  'artillery': cardCannonTowerUrl,
-  'flamethrower': cardBarrageUrl,
-  'ice-laser': cardIceTowerUrl,
-  'energy-bean': cardHasteUrl,
-  'volatile-bean': cardHasteUrl,
-  'doom-laser': cardBarrageUrl,
-  'heavy-machinegun': cardArrowTowerUrl
+  // ctr2333 原设计的 10 张卡：2.0 起每张卡都有自己的专属卡面（之前复用旧图的槽位已拆掉）
+  'machinegun': cardMachinegunUrl,
+  'artillery': cardArtilleryUrl,
+  'flamethrower': cardFlamethrowerUrl,
+  'ice-laser': cardIceLaserUrl,
+  'energy-bean': cardEnergyBeanUrl,
+  'volatile-bean': cardVolatileBeanUrl,
+  'doom-laser': cardDoomLaserUrl,
+  'heavy-machinegun': cardHeavyMachinegunUrl
+};
+
+// 拖拽预览用的射程（与 data/towers.json 对应；正式数值仍以塔对象上的 tower.range 为准）。
+const TOWER_RANGES = {
+  '1': 120, '2': 100, '3': 110, '4': 130, '5': 180,
+  '6': 88, '7': 185, '10': 200, '11': 150
 };
 
 // 卡牌类型图标（Lucide，ISC 许可，见 assets/icons/）。
@@ -131,6 +191,10 @@ const ICONS = {
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
   up: '<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  crosshair: '<circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/>',
+  bomb: '<circle cx="11" cy="13" r="9"/><path d="M14.35 4.65 16.3 2.7a2.41 2.41 0 0 1 3.4 0l1.6 1.6a2.4 2.4 0 0 1 0 3.4l-1.95 1.95"/><path d="m22 2-1.5 1.5"/>',
+  snowflake: '<path d="m10 20-1.25-2.5L6 18"/><path d="M10 4 8.75 6.5 6 6"/><path d="m14 20 1.25-2.5L18 18"/><path d="m14 4 1.25 2.5L18 6"/><path d="m17 21-3-6h-4"/><path d="m17 3-3 6 1.5 3"/><path d="M2 12h6.5L10 9"/><path d="m20 10-1.5 2 1.5 2"/><path d="M22 12h-6.5L14 15"/><path d="m4 10 1.5 2L4 14"/><path d="m7 21 3-6-1.5-3"/><path d="m7 3 3 6h4"/>',
   hammer: '<path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>',
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>',
   volume: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
@@ -208,6 +272,15 @@ const shared = {
   hover: { x: 0, y: 0, inside: false },
   handSource: [],
   sawRealHand: false,
+  // 点击塔升级 UI（D 侧纯交互状态，不写进 game state）
+  selectedTowerKey: null,
+  panelHit: null,
+  lastGame: null,
+  lastCards: null,
+  lastState: null,
+  lastFx: null,
+  selectedIndex: null,   // 手机端点选卡牌时的下标（再点战场落点出牌）
+  touch: { pointerId: null, startX: 0, startY: 0, moved: false, lastPlayAt: 0 },
   overlayLatch: null,
   overlay: null,
   audio: null,
@@ -244,6 +317,7 @@ function ensureAssets() {
   // 但只创建一个 <img>，缩略图也按 key 缓存，避免每帧对 512×512 原图做缩放。
   const sources = {
     ...TOWER_URLS,
+    ...TOWER_FORM_URLS,
     ...ENEMY_URLS,
     cover: coverUrl
   };
@@ -400,6 +474,7 @@ function createFx() {
     enemyFlash: new Map(),
     enemyPos: new Map(),
     towerCd: new Map(),
+    towerLevel: new Map(),
     lastWallHp: null,
     lastStatus: '',
     wavePulse: 0
@@ -865,13 +940,93 @@ function towerColor(tower) {
   return C.arrow;
 }
 
+// 形态档位：level 0 = 基础，level 1 = 强化形态（lv2 图），level ≥ 2 = 终极形态（lv3 图）。
+function towerTier(tower) {
+  const raw = Number(tower && tower.level);
+  const lvl = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+  return Math.min(2, lvl);
+}
+
 function towerSpriteKeys(tower) {
-  const id = tower.configId ?? tower.id;
   const keys = [];
-  if (id !== undefined) keys.push(String(id));
+  const id = tower.configId ?? '';
+  const tier = towerTier(tower);
+  // 形态图优先；图没加载好时继续往下回落到同 id 的基础图 / 名称别名。
+  if (id !== '' && tier > 0) {
+    const formKey = `${String(id)}:${tier}`;
+    if (TOWER_FORM_URLS[formKey]) keys.push(formKey);
+  }
+  if (id !== '') keys.push(String(id));
   const name = tower.name ?? tower.config?.name;
   if (name) keys.push(String(name));
   return keys;
+}
+
+/* ------------------------------------------------------------------ 点击塔升级（D 侧 UI） */
+
+// 与 B 的 applyEffect('upgradeTower') 配套：升级上限 2 级（基础 → 强化 → 终极），金币消耗在 D 侧结算。
+const MAX_TOWER_LEVEL = 2;
+const UPGRADE_BASE_COST = 4;
+const UPGRADE_COST_STEP = 2;
+
+function towerUpgradeCost(tower) {
+  const lvl = Number.isFinite(Number(tower.level)) ? Math.max(0, Math.floor(Number(tower.level))) : 0;
+  return UPGRADE_BASE_COST + lvl * UPGRADE_COST_STEP;
+}
+
+function towerPanelLayout(tower) {
+  const w = 178;
+  const h = 72;
+  let x = (tower.x ?? 0) + 30;
+  if (x + w > W - 6) x = (tower.x ?? 0) - 30 - w;
+  x = clamp(x, 6, W - w - 6);
+  const y = clamp((tower.y ?? 0) - 86, 6, H - h - 6);
+  const bw = w - 20;
+  const bh = 22;
+  const bx = x + 10;
+  const by = y + h - bh - 8;
+  return { x, y, w, h, bx, by, bw, bh };
+}
+
+function attemptTowerUpgrade() {
+  const state = shared.lastState;
+  const game = shared.lastGame;
+  const fx = shared.lastFx;
+  if (!state || !game) return false;
+  if (state.status === 'won' || state.status === 'lost') return false;
+  const tower = state.towers.find((t) => keyOf(t) === shared.selectedTowerKey);
+  if (!tower) return false;
+
+  const level = Math.max(0, Math.floor(Number(tower.level) || 0));
+  const say = (text, color) => {
+    if (fx) {
+      fx.floats.push({ x: tower.x ?? 0, y: (tower.y ?? 0) - 62, text, color, size: 13, life: 1.1, max: 1.1 });
+    }
+  };
+  if (level >= MAX_TOWER_LEVEL) {
+    say('已达最高形态', C.goldL);
+    return false;
+  }
+  const cost = towerUpgradeCost(tower);
+  if ((Number(game.gold) || 0) < cost) {
+    say(`金币不足（需 ${cost}）`, C.danger);
+    return false;
+  }
+
+  let ok = false;
+  try {
+    // B 的 upgradeTower：damage×1.5、range+20、level+1，返回是否成功。
+    ok = applyEffect(game, 'upgradeTower', 0, { x: tower.x, y: tower.y }) === true;
+  } catch (err) {
+    console.error('[最后一道墙] 升级调用失败', err);
+    ok = false;
+  }
+  if (ok) {
+    game.gold = Math.max(0, (Number(game.gold) || 0) - cost);
+    return true;
+  }
+  say('升级失败', C.danger);
+  return false;
 }
 
 function drawTowerShape(ctx, x, y, color) {
@@ -901,21 +1056,24 @@ function drawTowerShape(ctx, x, y, color) {
 
 function drawTowers(ctx, state, fx, time) {
   const hover = shared.hover;
+  const selectedKey = shared.selectedTowerKey;
   state.towers.forEach((tower) => {
     const x = Number.isFinite(tower.x) ? tower.x : 0;
     const y = Number.isFinite(tower.y) ? tower.y : 0;
     const color = towerColor(tower);
     const img = sprite(towerSpriteKeys(tower));
-    const isHover =
-      hover.inside && Math.hypot(hover.x - x, hover.y - (y - 8)) < 30;
+    const key = keyOf(tower);
+    const isHover = hover.inside && towerHitTest(tower, hover.x, hover.y);
+    const isSelected = selectedKey !== null && selectedKey === key;
+    const tier = towerTier(tower);
 
-    // 射程圈（悬停时）
-    if (isHover) {
+    // 射程圈（悬停或选中时）
+    if (isHover || isSelected) {
       const range = Number.isFinite(tower.range) ? tower.range : tower.config?.range ?? 120;
       ctx.save();
-      ctx.fillStyle = alpha(color, 0.09);
-      ctx.strokeStyle = alpha(color, 0.55);
-      ctx.lineWidth = 2;
+      ctx.fillStyle = alpha(color, isSelected ? 0.10 : 0.07);
+      ctx.strokeStyle = alpha(color, isSelected ? 0.78 : 0.55);
+      ctx.lineWidth = isSelected ? 2.4 : 2;
       ctx.setLineDash([7, 7]);
       ctx.lineDashOffset = -time * 20;
       ctx.beginPath();
@@ -931,6 +1089,25 @@ function drawTowers(ctx, state, fx, time) {
     ctx.ellipse(x, y + 16, 24, 8, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // 升级形态：脚下能量环（1 级=强化单环，2 级=终极双环）
+    if (tier > 0) {
+      const pulse = 0.62 + 0.24 * Math.sin(time * 3 + (x + y) * 0.02);
+      ctx.save();
+      ctx.strokeStyle = alpha(color, 0.58 * pulse);
+      ctx.lineWidth = 2 + tier * 0.6;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 12, 24 + tier * 4, 8 + tier * 1.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (tier >= 2) {
+        ctx.strokeStyle = alpha(C.goldL, 0.38 * pulse);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 12, 31, 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     if (img) {
       // 塔基对齐落点：素材底部压到 y + 12，视觉上「站在」格子上。
       const size = 72;
@@ -939,16 +1116,145 @@ function drawTowers(ctx, state, fx, time) {
       drawTowerShape(ctx, x, y - 12, color);
     }
 
-    // 等级 / 攻速提升标记
-    const lvl = Number.isFinite(tower.level) ? tower.level : 0;
+    // 选中时的四角准星
+    if (isSelected) {
+      ctx.save();
+      ctx.strokeStyle = alpha(C.goldL, 0.9);
+      ctx.lineWidth = 2;
+      const r = 30;
+      const cy = y - 20;
+      const hh = 32;
+      const tick = 8;
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(x + sx * r, cy + sy * (hh - tick));
+          ctx.lineTo(x + sx * r, cy + sy * hh);
+          ctx.lineTo(x + sx * (r - tick), cy + sy * hh);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 等级标记（升级后才有）
+    const lvl = Number.isFinite(Number(tower.level)) ? Math.max(0, Math.floor(Number(tower.level))) : 0;
     if (lvl > 0) {
-      ctx.fillStyle = C.gold;
+      const label = `Lv.${lvl}`;
+      ctx.save();
       ctx.font = '700 10px "Microsoft YaHei", system-ui, sans-serif';
+      const tw = ctx.measureText(label).width + 10;
+      const lx = x + 12;
+      const ly = y - 47;
+      ctx.fillStyle = 'rgba(18,16,26,0.84)';
+      roundRect(ctx, lx, ly, tw, 14, 4);
+      ctx.fill();
+      ctx.strokeStyle = alpha(C.gold, 0.6);
+      ctx.lineWidth = 1;
+      roundRect(ctx, lx, ly, tw, 14, 4);
+      ctx.stroke();
+      ctx.fillStyle = C.goldL;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`+${lvl}`, x + 20, y - 30);
+      ctx.fillText(label, lx + tw / 2, ly + 7.5);
+      ctx.restore();
     }
   });
+}
+
+/** 点击 / 悬停塔的命中范围：以立绘的中央块为准（底边 y 为落点）。 */
+function towerHitTest(tower, px, py) {
+  const tx = Number.isFinite(tower.x) ? tower.x : 0;
+  const ty = Number.isFinite(tower.y) ? tower.y : 0;
+  return Math.abs(px - tx) <= 27 && py >= ty - 58 && py <= ty + 16;
+}
+
+/** 选中的塔上方的小面板：名称 / 等级 / 伤害射程 / 升级按钮（点击后走 attemptTowerUpgrade）。 */
+function drawTowerPanel(ctx, state, fx, time) {
+  const sel = shared.selectedTowerKey;
+  if (sel === null) {
+    shared.panelHit = null;
+    return;
+  }
+  const tower = state.towers.find((t) => keyOf(t) === sel);
+  if (!tower) {
+    shared.selectedTowerKey = null;
+    shared.panelHit = null;
+    return;
+  }
+  const { x, y, w, h, bx, by, bw, bh } = towerPanelLayout(tower);
+  const lvl = Math.max(0, Math.floor(Number(tower.level) || 0));
+  const maxed = lvl >= MAX_TOWER_LEVEL;
+  const cost = towerUpgradeCost(tower);
+  const gold = Number(shared.lastGame && shared.lastGame.gold) || 0;
+  const afford = !maxed && gold >= cost;
+  const name = String(tower.name || tower.configId || '塔');
+  const dmg = Number.isFinite(Number(tower.damage)) ? Math.round(Number(tower.damage) * 10) / 10 : '—';
+  const range = Number.isFinite(Number(tower.range)) ? Math.round(Number(tower.range)) : '—';
+  const color = towerColor(tower);
+
+  ctx.save();
+  // 面板底
+  ctx.fillStyle = 'rgba(15,13,24,0.93)';
+  roundRect(ctx, x, y, w, h, 9);
+  ctx.fill();
+  ctx.strokeStyle = alpha(C.gold, 0.72);
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, x, y, w, h, 9);
+  ctx.stroke();
+  // 左侧主题色条
+  ctx.fillStyle = alpha(color, 0.9);
+  roundRect(ctx, x + 4, y + 6, 3, h - 12, 1.5);
+  ctx.fill();
+
+  // 名称 + 等级
+  ctx.fillStyle = C.goldL;
+  ctx.font = '700 13px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(name, x + 14, y + 20);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = lvl > 0 ? C.goldL : C.textDim;
+  ctx.font = '600 11px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(`Lv.${lvl} / ${MAX_TOWER_LEVEL}`, x + w - 10, y + 20);
+
+  // 数值
+  ctx.textAlign = 'left';
+  ctx.fillStyle = C.textDim;
+  ctx.font = '600 11px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(`伤害 ${dmg}   射程 ${range}   形态 ${lvl >= 2 ? '终极' : lvl === 1 ? '强化' : '基础'}`, x + 14, y + 36);
+
+  // 升级按钮
+  const btnFill = maxed
+    ? 'rgba(86,82,102,0.55)'
+    : afford
+      ? 'rgba(214,178,106,0.22)'
+      : 'rgba(248,113,113,0.10)';
+  const btnStroke = maxed
+    ? 'rgba(160,156,180,0.45)'
+    : afford
+      ? alpha(C.goldL, 0.85)
+      : 'rgba(248,113,113,0.45)';
+  const btnText = maxed
+    ? '已满级 · 终极形态'
+    : afford
+      ? `升级 · ${cost} 金币`
+      : `金币不足 · 需 ${cost}`;
+  ctx.fillStyle = btnFill;
+  roundRect(ctx, bx, by, bw, bh, 6);
+  ctx.fill();
+  ctx.strokeStyle = btnStroke;
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, bx, by, bw, bh, 6);
+  ctx.stroke();
+  ctx.fillStyle = maxed ? '#bdb6cf' : afford ? C.goldL : '#d19393';
+  ctx.font = '700 11.5px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(btnText, bx + bw / 2, by + bh / 2 + 0.5);
+  ctx.restore();
+
+  shared.panelHit = { x: bx, y: by, w: bw, h: bh };
 }
 
 function enemyInfo(enemy) {
@@ -1219,7 +1525,74 @@ function drawCanvasHud(ctx, state, fx, time) {
     ctx.textBaseline = 'middle';
     ctx.fillText('拖拽手牌到战场空位建造防御塔', W / 2, H - 42 + bob);
     ctx.restore();
+  } else if (state.towers.length > 0 && shared.selectedTowerKey === null) {
+    // 有塔、未选中时的轻提示：点击塔可以升级（发现性）
+    ctx.save();
+    ctx.globalAlpha = 0.78;
+    ctx.fillStyle = 'rgba(12,11,20,0.55)';
+    roundRect(ctx, W / 2 - 119, H - 42, 238, 26, 8);
+    ctx.fill();
+    ctx.fillStyle = C.textDim;
+    ctx.font = '600 12px "Microsoft YaHei", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('点击防御塔可查看射程并升级（消耗金币）', W / 2, H - 29);
+    ctx.restore();
   }
+}
+
+/* ---- 建塔网格（自动成行）：按当前 B 的蛇形地图固定为 4 行 × 9 列候选位 ---- */
+const BUILD_ROW_YS = [62, 170, 290, 410];
+const BUILD_COL_XS = [196, 267, 338, 409, 480, 551, 622, 693, 764];
+const BUILD_EDGE = 18;          // 与 game.js 的 EDGE_MARGIN 一致
+const BUILD_PATH_CLEARANCE = 40; // 与 game.js 的 PATH_CLEARANCE 一致
+const BUILD_TOWER_GAP = 34;      // 与 game.js 的 TOWER_GAP 一致
+
+function isBuildPointFree(state, x, y) {
+  if (!(x >= BUILD_EDGE && x <= W - BUILD_EDGE && y >= BUILD_EDGE && y <= H - BUILD_EDGE)) return false;
+  if (distanceToPath(state.path, x, y) < BUILD_PATH_CLEARANCE) return false;
+  for (const t of state.towers) {
+    if (Math.hypot((t.x ?? 0) - x, (t.y ?? 0) - y) < BUILD_TOWER_GAP) return false;
+  }
+  return true;
+}
+
+/** 离原始落点最近、合法且未被占用的建塔格；原始落点本身不合法（压路/贴边/叠塔）时返回 null。 */
+function nearestBuildSlot(state, rawX, rawY) {
+  if (!isBuildPointFree(state, rawX, rawY)) return null;
+  let best = null;
+  let bestD = Infinity;
+  for (const y of BUILD_ROW_YS) {
+    for (const x of BUILD_COL_XS) {
+      if (!isBuildPointFree(state, x, y)) continue;
+      const d = Math.hypot(x - rawX, y - rawY);
+      if (d < bestD) {
+        bestD = d;
+        best = { x, y };
+      }
+    }
+  }
+  return best;
+}
+
+function isTowerPlacementCard(card) {
+  return Boolean(card) && (card.type === 'tower' || card.effect === 'placeTower');
+}
+
+function drawBuildSlots(ctx, state, time, snapped) {
+  const pulse = 0.7 + 0.25 * Math.sin(time * 3.2);
+  ctx.save();
+  for (const y of BUILD_ROW_YS) {
+    for (const x of BUILD_COL_XS) {
+      if (!isBuildPointFree(state, x, y)) continue;
+      if (snapped && snapped.x === x && snapped.y === y) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.7, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(232,230,240,${0.2 * pulse})`;
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 function drawGhost(ctx, state, time) {
@@ -1228,15 +1601,30 @@ function drawGhost(ctx, state, time) {
   if (!card) return;
   if (!shared.drag.overCanvas) return;
   // dpsBuff（能量豆）也是「指定塔」类卡牌：拖到塔附近才有效。
-  const isTargetCard = card.effect === 'upgrade' || card.effect === 'dpsBuff';
+  const isTargetCard = card.effect === 'upgrade' || card.effect === 'upgradeTower' || card.effect === 'dpsBuff';
   if (card.type === 'effect' && !isTargetCard) return;
 
-  const { x, y } = shared.drag;
+  const rawX = shared.drag.x;
+  const rawY = shared.drag.y;
   if (!shared.drag.x && !shared.drag.y) return;
 
-  const onTower = state.towers.some((t) => Math.hypot((t.x ?? 0) - x, (t.y ?? 0) - y) < 34);
-  const onPath = distanceToPath(state.path, x, y) < 40;
-  const valid = isTargetCard ? onTower : !onTower && !onPath;
+  let x = rawX;
+  let y = rawY;
+  let valid = false;
+  if (isTargetCard) {
+    valid = state.towers.some((t) => Math.hypot((t.x ?? 0) - rawX, (t.y ?? 0) - rawY) < 34);
+  } else {
+    // 拖拽预览就吸附到最近的合法格；松手时在 drop 捕获阶段把同一坐标交给 main.js。
+    const snapped = nearestBuildSlot(state, rawX, rawY);
+    if (isTowerPlacementCard(card)) drawBuildSlots(ctx, state, time, snapped);
+    if (snapped) {
+      x = snapped.x;
+      y = snapped.y;
+      valid = true;
+    } else {
+      valid = isBuildPointFree(state, rawX, rawY);
+    }
+  }
   const color = valid ? C.ok : C.danger;
 
   ctx.save();
@@ -1251,8 +1639,9 @@ function drawGhost(ctx, state, time) {
   ctx.fill();
   ctx.stroke();
 
-  // 射程预示
-  const range = Number.isFinite(card.range) ? card.range : card.value === 2 ? 100 : 120;
+  // 射程预示（新塔按 towerId 查；旧塔卡仍可用 card.range / value 覆盖）
+  const tid = cardTowerConfigId(card);
+  const range = Number.isFinite(card.range) ? card.range : (TOWER_RANGES[tid] ?? 120);
   ctx.setLineDash([4, 8]);
   ctx.strokeStyle = alpha(color, 0.42);
   ctx.beginPath();
@@ -1288,14 +1677,30 @@ function distanceToPath(path, x, y) {
   return best;
 }
 
+/** 从卡牌配置里解析「要造的塔」的 configId：优先 towerId / value；新卡牌 ctr2333 用的是 towerId。 */
+function cardTowerConfigId(card) {
+  if (!card) return '';
+  const explicit = card.towerId ?? card.value;
+  if (explicit !== undefined && explicit !== null && explicit !== '') return String(explicit);
+  const id = String(card.id ?? '').toLowerCase();
+  if (id.includes('heavy-machinegun') || id.includes('重机枪')) return '11';
+  if (id.includes('machinegun') || id.includes('机枪')) return '4';
+  if (id.includes('doom') || id.includes('毁灭')) return '10';
+  if (id.includes('artillery') || id.includes('火炮')) return '5';
+  if (id.includes('flamethrower') || id.includes('喷火器')) return '6';
+  if (id.includes('ice-laser') || id.includes('冰冻激光')) return '7';
+  if (id.includes('ice') || id.includes('冰')) return '3';
+  if (id.includes('cannon') || id.includes('炮')) return '2';
+  if (id.includes('arrow') || id.includes('箭')) return '1';
+  return '';
+}
+
 function cardSpriteKeys(card) {
-  const id = String(card.id ?? '');
   const keys = [];
+  const tid = cardTowerConfigId(card);
+  if (tid && TOWER_URLS[tid]) keys.push(tid);
+  const id = String(card.id ?? '');
   if (TOWER_URLS[id]) keys.push(id);
-  const v = card.value;
-  if (v !== undefined) keys.push(String(v));
-  const effect = String(card.effect ?? '');
-  if (effect === 'placeTower') keys.push(id.includes('ice') ? '3' : id.includes('cannon') ? '2' : '1');
   return keys;
 }
 
@@ -1373,6 +1778,22 @@ function detectChanges(fx, state, dt) {
       }
     }
     if (cd !== null) fx.towerCd.set(key, cd);
+
+    // 升级：level 变大 → 形态切换 + 光环/粒子/飘字
+    const lvl = Math.max(0, Math.floor(Number(tower.level) || 0));
+    const prevLvl = fx.towerLevel.get(key);
+    if (prevLvl !== undefined && lvl > prevLvl) {
+      const x = tower.x ?? 0;
+      const y = tower.y ?? 0;
+      const color = towerColor(tower);
+      fx.rings.push({ x, y: y - 12, r0: 8, r1: 54, life: 0.55, max: 0.55, color: alpha(C.goldL, 0.95) });
+      fx.rings.push({ x, y: y - 12, r0: 4, r1: 38, life: 0.42, max: 0.42, color: alpha(color, 0.9) });
+      spawnSparks(fx, x, y - 20, '#ffe9a8', 16);
+      spawnParticles(fx, x, y - 14, color, 10);
+      fx.floats.push({ x, y: y - 64, text: `升级 Lv.${lvl}`, color: C.goldL, size: 14, life: 1.2, max: 1.2 });
+      playSound('upgrade');
+    }
+    fx.towerLevel.set(key, lvl);
   });
 
   // 波次变化
@@ -1456,6 +1877,18 @@ function cardTypeLabel(card) {
 }
 
 function cardIcon(card) {
+  const id = String(card.id ?? '');
+  // 塔牌的类型图标按这座塔的实际功能给：单体/范围/速射/灼烧/减速/激光/弹幕。
+  if (id === 'arrow-tower') return ICONS.target;
+  if (id === 'cannon-tower') return ICONS.bomb;
+  if (id === 'machinegun') return ICONS.crosshair;
+  if (id === 'artillery') return ICONS.bomb;
+  if (id === 'flamethrower') return ICONS.flame;
+  if (id === 'ice-laser') return ICONS.snowflake;
+  if (id === 'doom-laser') return ICONS.zap;
+  if (id === 'heavy-machinegun') return ICONS.gauge;
+  if (id === 'energy-bean') return ICONS.zap;
+  if (id === 'volatile-bean') return ICONS.flame;
   if (card.effect === 'placeTower' || card.type === 'tower') return ICONS.tower;
   if (card.effect === 'healWall') return ICONS.shield;
   if (card.effect === 'gainEnergy') return ICONS.zap;
@@ -1545,6 +1978,12 @@ function buildCardElement(card, index, energy, demo) {
   return el;
 }
 
+function clearSelection() {
+  shared.selectedIndex = null;
+  if (shared.handCards) shared.handCards.forEach((el) => el.classList.remove('is-selected'));
+  document.body.classList.remove('lw-selected-card');
+}
+
 function syncHand(state, cards) {
   const hand = shared.hand || document.querySelector('#hand');
   shared.hand = hand;
@@ -1568,11 +2007,14 @@ function syncHand(state, cards) {
         if (!c) return;
         el.classList.toggle('is-locked', (c.cost ?? 0) > energy);
       });
+      // 手牌变少后旧的选中下标可能越界，及时清掉，免得点战场时瞄到不存在的牌。
+      if (shared.selectedIndex !== null && shared.selectedIndex >= source.length) clearSelection();
     }
     return;
   }
   if (shared.drag.active) return;
 
+  clearSelection();
   shared.handSig = sig;
   shared.handCards = [];
   hand.textContent = '';
@@ -1673,14 +2115,215 @@ function installGlobalListeners() {
 
   document.addEventListener(
     'drop',
-    () => {
+    (event) => {
+      const canvas = shared.canvas || document.querySelector('#battlefield');
+      if (canvas && event.target === canvas && shared.lastState) {
+        const raw = event.dataTransfer ? event.dataTransfer.getData('text/plain') : '';
+        const index = raw === '' ? NaN : Number(raw);
+        const card = Number.isInteger(index) ? shared.lastState.hand[index] : null;
+        if (isTowerPlacementCard(card)) {
+          const p = clientToCanvas(event.clientX, event.clientY);
+          const snapped = nearestBuildSlot(shared.lastState, p.x, p.y);
+          if (snapped && (Math.abs(snapped.x - p.x) > 0.01 || Math.abs(snapped.y - p.y) > 0.01)) {
+            // 阻止原 drop 冒泡到 canvas 上 main.js 的监听（否则会用未吸附的原始坐标出牌）。
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            try {
+              // 直接调 C 的 playCard：费用扣除 / 手牌补抽 / 失败退费都走同一个入口。
+              playCard(shared.lastCards, index, shared.lastGame, { x: snapped.x, y: snapped.y });
+            } catch (err) {
+              console.error('[最后一道墙] 吸附落点出牌失败', err);
+            }
+          }
+        }
+      }
       // main.js 负责出牌；这里只收视觉状态，且不 preventDefault，避免抢它的默认行为。
       shared.drag.overCanvas = false;
-      const canvas = shared.canvas || document.querySelector('#battlefield');
       if (canvas) canvas.classList.remove('lw-drop-hover');
     },
     true
   );
+
+  // 点击塔 → 选中并显示升级面板；点击升级按钮 → 调 B 的升级接口并扣金币。
+  document.addEventListener(
+    'click',
+    (event) => {
+      const canvas = shared.canvas || document.querySelector('#battlefield');
+      if (!canvas || event.target !== canvas) return;
+      // 触屏「点选卡牌→点战场」出牌时可能补发 click，忽略它，避免顺带选中落点处的塔。
+      if (shared.touch.lastPlayAt && nowMs() - shared.touch.lastPlayAt < 500) return;
+      const state = shared.lastState;
+      if (!state) return;
+      const p = clientToCanvas(event.clientX, event.clientY);
+      const hit = shared.panelHit;
+      if (hit && p.x >= hit.x && p.x <= hit.x + hit.w && p.y >= hit.y && p.y <= hit.y + hit.h) {
+        event.preventDefault();
+        attemptTowerUpgrade();
+        return;
+      }
+      let found = null;
+      for (let i = state.towers.length - 1; i >= 0; i -= 1) {
+        if (towerHitTest(state.towers[i], p.x, p.y)) {
+          found = state.towers[i];
+          break;
+        }
+      }
+      if (found) {
+        const key = keyOf(found);
+        shared.selectedTowerKey = shared.selectedTowerKey === key ? null : key;
+        if (shared.selectedTowerKey === null) shared.panelHit = null;
+      } else {
+        shared.selectedTowerKey = null;
+        shared.panelHit = null;
+      }
+    },
+    true
+  );
+
+  /* ---- 手机端触屏出牌：HTML5 drag&drop 在触屏上不生效，这里用 Pointer Events 补一套 ----
+   * 两种手势都支持：
+   *   1) 按住卡牌拖到战场上松手 —— 等同桌面拖拽；
+   *   2) 轻点卡牌选中，再轻点战场落点 —— 适合单手 / 小屏。
+   * 落点统一换算成 800×480 画布坐标，通过 lastwall:cardplay 交给 main.js 调 C 的 playCard。
+   */
+  const isTouchPointer = (event) => event.pointerType === 'touch' || event.pointerType === 'pen';
+
+  const resetTouchVisual = () => {
+    shared.touch.pointerId = null;
+    shared.touch.moved = false;
+    shared.drag.active = false;
+    shared.drag.index = null;
+    shared.drag.card = null;
+    shared.drag.overCanvas = false;
+    document.body.classList.remove('lw-dragging');
+    const canvas = shared.canvas || document.querySelector('#battlefield');
+    if (canvas) canvas.classList.remove('lw-drop-target', 'lw-drop-hover');
+  };
+
+  const pointInsideRect = (rect, clientX, clientY) =>
+    clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+
+  const dispatchCardPlay = (index, clientX, clientY) => {
+    const p = clientToCanvas(clientX, clientY);
+    // 与桌面 drop 同样的自动成行吸附：塔牌吸附到最近的合法建塔格，把精确坐标交给 main.js。
+    let x = p.x;
+    let y = p.y;
+    const st = shared.lastState;
+    const card = shared.handSource ? shared.handSource[index] : null;
+    if (st && isTowerPlacementCard(card)) {
+      const snapped = nearestBuildSlot(st, p.x, p.y);
+      if (snapped) {
+        x = snapped.x;
+        y = snapped.y;
+      }
+    }
+    shared.touch.lastPlayAt = nowMs();
+    clearSelection();
+    window.dispatchEvent(new CustomEvent('lastwall:cardplay', {
+      detail: { index, x, y }
+    }));
+  };
+
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!isTouchPointer(event)) return;
+      document.documentElement.classList.add('lw-touch');
+      const target = event.target;
+      const canvas = shared.canvas || document.querySelector('#battlefield');
+      const cardEl = target && target.closest ? target.closest('.card') : null;
+
+      if (cardEl) {
+        // 按住卡牌：进入拖拽（也会 preventDefault 阻止页面滚动 / 长按菜单）。
+        event.preventDefault();
+        const index = Number(cardEl.dataset.index);
+        if (!Number.isFinite(index)) return;
+        const source = shared.handSource || [];
+        shared.touch.pointerId = event.pointerId;
+        shared.touch.startX = event.clientX;
+        shared.touch.startY = event.clientY;
+        shared.touch.moved = false;
+        shared.drag.active = true;
+        shared.drag.index = index;
+        shared.drag.card = source[index] || null;
+        shared.drag.x = 0;
+        shared.drag.y = 0;
+        shared.drag.overCanvas = false;
+        document.body.classList.add('lw-dragging');
+        if (canvas) canvas.classList.add('lw-drop-target');
+        return;
+      }
+
+      // 已选中卡牌时轻点战场 → 直接在那个位置出牌。
+      if (canvas && target === canvas && shared.selectedIndex !== null) {
+        const rect = canvas.getBoundingClientRect();
+        if (!pointInsideRect(rect, event.clientX, event.clientY)) return;
+        event.preventDefault();
+        dispatchCardPlay(shared.selectedIndex, event.clientX, event.clientY);
+      }
+    },
+    { capture: true, passive: false }
+  );
+
+  document.addEventListener(
+    'pointermove',
+    (event) => {
+      if (shared.touch.pointerId !== event.pointerId) return;
+      const dx = event.clientX - shared.touch.startX;
+      const dy = event.clientY - shared.touch.startY;
+      if (!shared.touch.moved && Math.hypot(dx, dy) > 8) {
+        shared.touch.moved = true;
+        // 从「选中态」改为拖拽时，把旧的选中高亮清掉，免得两张牌同时亮着。
+        clearSelection();
+      }
+      const canvas = shared.canvas || document.querySelector('#battlefield');
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (shared.drag.active && pointInsideRect(rect, event.clientX, event.clientY)) {
+        const p = clientToCanvas(event.clientX, event.clientY);
+        shared.drag.x = p.x;
+        shared.drag.y = p.y;
+        shared.drag.overCanvas = true;
+        canvas.classList.add('lw-drop-hover');
+      } else {
+        shared.drag.overCanvas = false;
+        canvas.classList.remove('lw-drop-hover');
+      }
+    },
+    true
+  );
+
+  const onTouchEnd = (event) => {
+    if (shared.touch.pointerId !== event.pointerId) return;
+    const index = shared.drag.index;
+    const moved = shared.touch.moved;
+    const canvas = shared.canvas || document.querySelector('#battlefield');
+    const rect = canvas ? canvas.getBoundingClientRect() : null;
+    const overCanvas = !!rect && shared.drag.active && pointInsideRect(rect, event.clientX, event.clientY);
+    resetTouchVisual();
+    if (event.type === 'pointercancel') return;
+
+    if (!moved) {
+      // 只是轻点卡牌：选中 / 再点取消。
+      if (index === null || index === undefined) return;
+      if (shared.selectedIndex === index) {
+        clearSelection();
+        return;
+      }
+      clearSelection();
+      shared.selectedIndex = index;
+      const el = shared.handCards ? shared.handCards[index] : null;
+      if (el) el.classList.add('is-selected');
+      document.body.classList.add('lw-selected-card');
+      return;
+    }
+
+    if (overCanvas && index !== null && index !== undefined) {
+      dispatchCardPlay(index, event.clientX, event.clientY);
+    }
+  };
+  document.addEventListener('pointerup', onTouchEnd, true);
+  document.addEventListener('pointercancel', onTouchEnd, true);
 
   const onMove = (event) => {
     const canvas = shared.canvas || document.querySelector('#battlefield');
@@ -1724,8 +2367,14 @@ function installGlobalListeners() {
     shared.handSig = '';
     shared.handSource = [];
     shared.sawRealHand = false;
+    shared.selectedTowerKey = null;
+    shared.panelHit = null;
     shared.overlayLatch = null;
+    clearSelection();
     shared.drag.active = false;
+    shared.touch.pointerId = null;
+    shared.touch.moved = false;
+    shared.touch.lastPlayAt = 0;
     document.body.classList.remove('lw-dragging', 'lw-gameover');
     const canvas = shared.canvas || document.querySelector('#battlefield');
     if (canvas) canvas.classList.remove('lw-drop-target', 'lw-drop-hover');
@@ -1797,11 +2446,19 @@ function createAudio() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return null;
   try {
-    const ctx = new Ctx();
+    // 手机浏览器（尤其 iOS Safari）希望小延迟：有 latencyHint 就传，老浏览器退回无参构造。
+    let ctx;
+    try {
+      ctx = new Ctx({ latencyHint: 'interactive' });
+    } catch (errOpt) {
+      ctx = new Ctx();
+    }
     const master = ctx.createGain();
-    master.gain.value = 0.5;
+    // 手机外放偏小，触屏设备稍微抬一点总音量。
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    master.gain.value = coarse ? 0.62 : 0.5;
     master.connect(ctx.destination);
-    return { ctx, master, last: {} };
+    return { ctx, master, last: {}, baseGain: coarse ? 0.62 : 0.5 };
   } catch (err) {
     return null;
   }
@@ -1886,6 +2543,12 @@ function playSound(name) {
         blip('sine', 300, 0.25, 0.08, 460);
         blip('sine', 450, 0.3, 0.05, 620);
         break;
+      case 'upgrade':
+        // 升级：三连上行音 + 一声低频落地
+        blip('triangle', 523.25, 0.12, 0.06, 659.25);
+        setTimeout(() => blip('triangle', 783.99, 0.14, 0.06, 1046.5), 70);
+        noiseBurst(0.18, 0.07, 2600);
+        break;
       case 'win':
         [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip('triangle', f, 0.34, 0.09), i * 130));
         break;
@@ -1915,7 +2578,7 @@ function toggleMute() {
   }
   if (shared.audio) {
     try {
-      shared.audio.master.gain.value = shared.muted ? 0 : 0.5;
+      shared.audio.master.gain.value = shared.muted ? 0 : (shared.audio.baseGain || 0.5);
     } catch (err) {
       /* ignore */
     }
@@ -1948,23 +2611,36 @@ function ensureAudioButton() {
   });
   app.appendChild(btn);
 
-  const unlock = () => {
-    unlockAudio();
-    document.removeEventListener('pointerdown', unlock, true);
-    document.removeEventListener('keydown', unlock, true);
-  };
-  document.addEventListener('pointerdown', unlock, true);
-  document.addEventListener('keydown', unlock, true);
+  // 手机端音频策略：AudioContext 必须在用户手势里创建 / 恢复。
+  // 不能只解锁一次——切后台、锁屏、接电话后 iOS / Android 会把 ctx 挂起（suspended / interrupted），
+  // 所以每次触摸 / 点击都顺手尝试 resume，成本极低。
+  const unlock = () => unlockAudio();
+  document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+  document.addEventListener('touchstart', unlock, { capture: true, passive: true });
+  document.addEventListener('touchend', unlock, { capture: true, passive: true });
+  document.addEventListener('click', unlock, { capture: true, passive: true });
+  document.addEventListener('keydown', unlock, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && shared.audio && shared.audio.ctx.state !== 'running') {
+      shared.audio.ctx.resume().catch(() => {});
+    }
+  });
 }
 
 function unlockAudio() {
   if (!shared.audio) shared.audio = createAudio();
   const a = shared.audio;
   if (!a) return;
-  if (a.ctx.state === 'suspended') {
-    a.ctx.resume().catch(() => {});
+  // running 以外（suspended / interrupted）都尝试恢复
+  if (a.ctx.state !== 'running') {
+    try {
+      const p = a.ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (err) {
+      /* 某些旧内核调用 resume 会抛错，忽略即可 */
+    }
   }
-  a.master.gain.value = shared.muted ? 0 : 0.5;
+  a.master.gain.value = shared.muted ? 0 : (a.baseGain || 0.5);
 }
 
 /* ------------------------------------------------------------------ 对外接口 */
@@ -2002,6 +2678,11 @@ export function render(renderer, game, cards) {
     renderer.last = t;
 
     const state = normalizeState(game, cards);
+    // 给 D 侧的交互回调（升级 / 吸附 drop）保留最近一次的真实引用；只读、不写 state。
+    shared.lastGame = game;
+    shared.lastCards = cards;
+    shared.lastState = state;
+    shared.lastFx = fx;
     detectChanges(fx, state, dt);
     stepFx(fx, dt);
 
@@ -2033,6 +2714,7 @@ export function render(renderer, game, cards) {
     drawWall(ctx, state, fx, fx.time);
     drawProjectiles(ctx, state, fx);
     drawFx(ctx, fx);
+    drawTowerPanel(ctx, state, fx, fx.time);
     drawGhost(ctx, state, fx.time);
 
     // 受击全屏红晕

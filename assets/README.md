@@ -16,7 +16,7 @@
 | 明度 | 主体中调，背景压到 20–45% 亮度，保证 HUD 与血条在上面能看清 |
 | 饱和度 | 主色向灰靠拢 15–35%（低饱和），仅关键部位（眼睛、能量、金币）保留纯色 |
 | 背景 | 一律透明（RGBA），不要白底/黑底，方便叠在战场任意位置 |
-| 文件体积 | 单张 ≤ 200 KB（当前最大 6.5 KB，见下表） |
+| 文件体积 | 单张 ≤ 200 KB（当前最大约 7.8 KB，见下表） |
 
 ## 调色板（游戏内 CSS 变量与 Canvas 共用，见 `src/style.css` 的 `:root`）
 
@@ -53,6 +53,51 @@
 | `card-barrage.png` | 512×512 | 卡面：火力覆盖 |
 | `card-upgrade.png` | 512×512 | 卡面：修复工事 |
 | `icons/*.svg` | 24×24 视图盒 | 界面图标 |
+
+### 2.0 新增：每塔专属立绘 + 三档形态 + 专属卡面（2026-12-19）
+
+11 种塔的 `color` 与各自外观（与 `data/towers.json` 一致）：
+
+| id | 塔 | 主色 | 造型记忆点 |
+| --- | --- | --- | --- |
+| 1 | 箭塔 | `#6ee7b7` | 石塔 + 弓臂箭矢 + 绿旗 |
+| 2 | 炮塔 | `#fca5a5` | 城垛塔 + 短粗炮管 |
+| 3 | 冰塔 | `#93c5fd` | 石塔 + 尖锐冰晶 |
+| 4 | 机枪 | `#e8d3a0` | 沙袋工事 + 旋转双细管 + 弹药箱弹链 |
+| 5 | 火炮 | `#c9a2a2` | 双轮炮架 + 大仰角重炮管 + 制退器 |
+| 6 | 喷火器 | `#f5b883` | 双燃料罐 + 输油管 + 宽口喷嘴 + 橙色火舌 |
+| 7 | 冰冻激光塔 | `#93c5fd` | 细塔 + 冰晶聚能环 + 悬浮冰镜 |
+| 8 | 能量豆 | `#f3e98a` | 只做效果牌卡面：金色发光豆 + 闪电符文 |
+| 9 | 不稳定能量豆 | `#d98fe0` | 只做效果牌卡面：紫色裂豆 + 怒气眼 + 电弧 |
+| 10 | 毁灭激光 | `#f87171` | 黑曜尖碑 + 荆棘双角 + 红色湮灭之眼 + 赤红聚能激光束 |
+| 11 | 重机枪 | `#fbbf24` | 重装甲炮塔 + 双联粗管 + 弹药鼓 + 侧盾 + 金色弹幕弹头 |
+
+**升级形态（每座可建造的塔都有 3 档，共 9×3=27 张塔图）**
+
+- `tower-<key>.png`：基础形态（`tower.level === 0`）
+- `tower-<key>-lv2.png`：强化形态（`tower.level === 1`）——侧翼小型能量刃 + 三尖小冠 + 金色单底环
+- `tower-<key>-lv3.png`：终极形态（`tower.level >= 2`）——大型双翼能量刃 + 五尖大冠 + 双底环 + 星屑
+- `<key>` 取值：`arrow` `cannon` `ice` `machinegun` `artillery` `flamethrower` `ice-laser` `doom-laser` `heavy-machinegun`
+- `render.js` 里用 `TOWER_FORM_URLS['<configId>:<tier>']` 选择，tier 1 取 `-lv2`，tier 2 取 `-lv3`；图没加载出来会回落基础图，不会白塔。
+- **新卡面**：`card-machinegun.png` `card-artillery.png` `card-flamethrower.png` `card-ice-laser.png` `card-energy-bean.png` `card-volatile-bean.png` `card-doom-laser.png` `card-heavy-machinegun.png`（卡面里同样没有任何文字，名称/费用仍由 DOM/CSS 叠上去）。
+- **卡牌类型图标按功能区分**（`render.js` 的 `cardIcon`）：箭塔=准星 `target`、炮塔/火炮=炸弹 `bomb`、机枪=瞄准框 `crosshair`、喷火器=火焰 `flame`、冰冻激光塔=雪花 `snowflake`、毁灭激光=闪电 `zap`、重机枪=转速表 `gauge`、能量豆=闪电、不稳定能量豆=火焰；均取自 Lucide（ISC）。
+
+## 2.0 渲染层接口与给其他 AI 的适配说明（2026-12-19）
+
+> D 的 2.0 原提交只改了 `src/render.js`、`assets/`（D 区）；随后本分支合入了 B 的 `feature/mobile`（38d9855，`index.html`/`src/main.js`/`src/style.css` 的触屏与布局改动），并在冲突解决时把触屏出牌也接上了自动成行吸附。下面几条是跨模块约定，合并/改动时请先看：
+
+1. **升级入口在 D 侧 UI**：`render.js` 点击塔（`towerHitTest`）会显示升级面板，点「升级」按钮调用 `attemptTowerUpgrade()`：
+   - 直接 `import { applyEffect } from './game.js'`，调 `applyEffect(game, 'upgradeTower', 0, {x: tower.x, y: tower.y})`（B 原有 API，未改公式）。
+   - 金币消耗在 D 侧：`4 + level * 2`（基础→强化 4 金、强化→终极 6 金），**最高 2 级**（`MAX_TOWER_LEVEL = 2`）。若以后 B/C 要加正式的升级卡/价格/上限，请同时通知 D 改 `towerUpgradeCost` / `MAX_TOWER_LEVEL`，避免双重扣费。
+   - `tower.level` 的任何合法增加（包括别的模块直接调 `applyEffect('upgradeTower')`）都会让 render 自动切换 `lv2/lv3` 形态并播放升级特效。
+2. **建塔自动成行在 D 侧完成**：`render.js` 定义了 4 行 × 9 列候选格（`BUILD_ROW_YS = [62,170,290,410]`，`BUILD_COL_XS = [196,267,338,409,480,551,622,693,764]`），按当前 B 的蛇形地图过滤掉压路/被占用的格（阈值与 `game.js` 一致：离路径 ≥40、离塔 ≥34、边距 ≥18）。
+   - 拖拽预览会先吸附到最近合法格（`nearestBuildSlot`）；松手时 `render.js` 在 `document` 捕获阶段的 `drop` 里算好吸附坐标并直接调 `playCard(shared.lastCards, index, shared.lastGame, {x: snapped.x, y: snapped.y})`，原 `drop` 被 `stopImmediatePropagation` 拦住，**不会重复出牌**。
+   - `main.js` 原 `canvas.addEventListener('drop', ...)` 保留：只处理未吸附的落点（非法落点/效果牌等）。**不要把它改成也在 document 捕获阶段 `drop` 上拦截**，否则会重复。
+   - 若 B 最后改了 `game.js` 的地图/路径或阈值，请同步改 `BUILD_ROW_YS/COLS` 和 `BUILD_*` 常量（否则吸附格可能被 `placeTower` 拒绝）。
+3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
+4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
+5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219g` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 图标
 
