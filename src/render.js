@@ -1057,6 +1057,89 @@ function drawTowerShape(ctx, x, y, color) {
   ctx.restore();
 }
 
+/**
+ * 悬停/选中时的射程指示。
+ * 箭塔/炮塔/冰塔/激光类仍是圆形（360° 索敌）；
+ * 机枪 = 当前朝向的 120° 扇形 + 炮管 240° 扫射外轮廓；
+ * 喷火器 = 60° 扇形（不再是圆）；
+ * 重机枪 = 360° 可旋转的圆形射程 + 每次开火的 60° 弹幕扇面。
+ */
+function drawTowerRange(ctx, tower, x, y, range, color, time, strong) {
+  const arcDeg = Number(tower.attackArcDeg) || 0;
+  const spreadDeg = Number(tower.spreadArcDeg) || 0;
+  const isSweep = tower.rotationMode === 'sweep' && (Number(tower.sweepArcDeg) || 0) > 0;
+  const aimDeg = Number.isFinite(Number(tower.aimAngleDeg))
+    ? Number(tower.aimAngleDeg)
+    : (Number(tower.arcCenterDeg) || 0);
+  const aim = aimDeg * Math.PI / 180;
+
+  ctx.save();
+  ctx.fillStyle = alpha(color, strong ? 0.10 : 0.07);
+  ctx.strokeStyle = alpha(color, strong ? 0.78 : 0.55);
+  ctx.lineWidth = strong ? 2.4 : 2;
+  ctx.setLineDash([7, 7]);
+  ctx.lineDashOffset = -time * 20;
+
+  if (arcDeg > 0) {
+    // 扇形射界
+    const half = arcDeg * Math.PI / 360;
+    if (isSweep) {
+      // 扫射模式下，淡线标出炮管能扫到的 240° 范围。
+      const sweepHalf = (Number(tower.sweepArcDeg) || 0) * Math.PI / 360;
+      const sweepCenter = (Number(tower.arcCenterDeg) || 0) * Math.PI / 180;
+      ctx.save();
+      ctx.fillStyle = alpha(color, 0.035);
+      ctx.strokeStyle = alpha(color, 0.28);
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 6]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, range, sweepCenter - sweepHalf, sweepCenter + sweepHalf);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, range, aim - half, aim + half);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 朝向中线
+    ctx.setLineDash([]);
+    ctx.strokeStyle = alpha(color, strong ? 0.52 : 0.34);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(aim) * range * 0.93, y + Math.sin(aim) * range * 0.93);
+    ctx.stroke();
+  } else if (spreadDeg > 0) {
+    // 重机枪：360° 旋转的圆射程 + 当前 60° 弹幕扇面高亮。
+    ctx.beginPath();
+    ctx.arc(x, y, range, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    const half = spreadDeg * Math.PI / 360;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, range, aim - half, aim + half);
+    ctx.closePath();
+    ctx.fillStyle = alpha(color, strong ? 0.17 : 0.11);
+    ctx.fill();
+    ctx.strokeStyle = alpha(color, 0.82);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(x, y, range, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawTowers(ctx, state, fx, time) {
   const hover = shared.hover;
   const selectedKey = shared.selectedTowerKey;
@@ -1073,17 +1156,7 @@ function drawTowers(ctx, state, fx, time) {
     // 射程圈（悬停或选中时）
     if (isHover || isSelected) {
       const range = Number.isFinite(tower.range) ? tower.range : tower.config?.range ?? 120;
-      ctx.save();
-      ctx.fillStyle = alpha(color, isSelected ? 0.10 : 0.07);
-      ctx.strokeStyle = alpha(color, isSelected ? 0.78 : 0.55);
-      ctx.lineWidth = isSelected ? 2.4 : 2;
-      ctx.setLineDash([7, 7]);
-      ctx.lineDashOffset = -time * 20;
-      ctx.beginPath();
-      ctx.arc(x, y, range, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      drawTowerRange(ctx, tower, x, y, range, color, time, isSelected);
     }
 
     // 投影

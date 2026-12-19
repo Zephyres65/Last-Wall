@@ -98,7 +98,7 @@
 3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
 4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
 5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
-6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219i` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219j` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 2.1 精英怪远程攻击 + 塔血量 5（2026-12-19）
 
@@ -107,6 +107,14 @@
 - **精英弓手**：攻击范围 110px、每 1.9 秒射一箭、伤害 1；**精英火术士**：范围 92px、每 2.3 秒扔一个小火球、伤害 1。只在自己的 `attackRange` 内找目标：射程内同时有塔和城墙时，打「距离最近」的那个；都没有就停火。
 - **敌方子弹**：放在 `game.enemyProjectiles`（与塔的 `projectiles` 分开，不会互相结算）。弓手 `kind: 'enemy-arrow'`（金色尾光 + 暗红箭杆 + 铁色箭头 + 红箭羽）；火术士 `kind: 'fireball'`（橙色光晕 + 跳动火尾 + 亮黄核心 + 火星）。命中塔扣 `tower.hp`，命中城墙扣 `wallHp`；塔血为 0 时被移除。
 - 圆点/箭/火球颜色沿用精英的 `eliteColor`；数据字段：`enemy.elite` / `enemy.eliteKind` / `enemy.attackRange` / `enemy.attackInterval` / `enemy.attackDamage` / `enemy.attackCooldown`。
+
+## 2.2 扇形射界修正 + 怪物单目标（2026-12-19）
+
+- **机枪（id 4）**：`rotationMode='sweep'`，炮管朝向 `aimAngleDeg` 每帧按 `sweepSpeedDeg=90°/s` 在 `sweepArcDeg=240°`（−120°..120°）内来回扫并到边界掉头；`findTarget` 只允许当前朝向 ±`attackArcDeg/2`（±60°，总 120°）内的敌人。`placeTower` 新增 `arcCenterDeg` / `sweepSpeedDeg` / `coneLength` / `minRange` / `maxRange` / `aimAngleDeg` / `aimDir`。
+- **喷火器（id 6）**：`resolveHit` 的 `kind:'cone'` 改成真正的 60° 扇形：以开火时朝向 `aimAngleDeg` 为中轴、以 `tower.range`（88）为长度，扇面外的敌人（即使命中点在旧圆形 40px 内）不再受伤；不再使用「命中点周围 40px 的小圆」。
+- **重机枪（id 11）**：保持 full 旋转 + `spreadArcDeg=60`，一次 8 发弹幕在 60° 扇面内散布（既有逻辑）；没有攻击扇形限制，360° 都能转向目标。
+- **范围指示**（`drawTowerRange`，悬停/选中时）：普通塔仍然圆形；机枪画当前 120° 扇形 + 240° 扫射外轮廓；喷火器画 60° 扇形；重机枪画 360° 圆形射程 + 当前 60° 弹幕扇面高亮。解决了“说明写扇形、实际/显示是圆”的不一致。
+- **怪物一次只打一只塔**：`findEliteTarget` 每次只返回一个最近目标（塔或城墙），箭矢/火球命中只扣一只塔的血，**不做塔的溅射**；有回归测试保证范围内第二只塔不掉血。
 
 ## 图标
 

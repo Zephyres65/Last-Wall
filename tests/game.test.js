@@ -404,6 +404,103 @@ test('a tower loses 5 HP to elite arrows and is removed once destroyed', () => {
   assert.equal(game.towers.length, 0, '5 点血被打完后塔应被移除');
 });
 
+/* ---------------- 2.2：扇形射界（机枪、喷火器）与单体目标约束 ---------------- */
+
+test('machinegun only fires inside its 120-degree arc, and its aim sweeps in a 240-degree sector', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '4', 400, 170), true);
+  const tower = game.towers[0];
+  assert.equal(tower.rotationMode, 'sweep');
+  assert.equal(tower.attackArcDeg, 120);
+  assert.equal(tower.sweepArcDeg, 240);
+  const base = {
+    configId: 'grunt', name: '小兵', hp: 99999, maxHp: 99999,
+    speed: 0, baseSpeed: 0, pathIndex: 2, progress: 10, slowUntil: 0,
+    reward: 1, leakDamage: 1, color: '#facc15'
+  };
+  game.status = 'running';
+  game.wave = 2;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  // 塔在 400,170；敌人在正下方 90° 方向（距 60，射程 130 内），但当前 aim=0°，在 ±60° 外。
+  game.enemies = [{ ...base, id: 'arc-test', x: 400, y: 230 }];
+  updateGame(game, 0.05);
+  assert.equal(game.projectiles.length, 0, '当前朝向扇形之外不应开火');
+
+  // 手动把炮管扫到 90° 后，正下方的敌人进入 120° 扇面 → 立刻开火。
+  tower.aimAngleDeg = 90;
+  updateGame(game, 0.01); // hitscan 速度 1200 很快，用短 dt 才能看到飞行中的弹
+  assert.equal(game.projectiles.length, 1, '90° 方向应在扇面内');
+  assert.equal(game.projectiles[0].targetId, 'arc-test');
+
+  // 扫射推进与掉头：90°/s，240° 区间（−120°..120°）。
+  const sweepGame = createGame();
+  assert.equal(placeTower(sweepGame, '4', 400, 170), true);
+  const s = sweepGame.towers[0];
+  const startAim = s.aimAngleDeg;
+  updateGame(sweepGame, 0.05);
+  assert.ok(Math.abs(s.aimAngleDeg - (startAim + 4.5)) < 1e-6, '每帧按 90°/s 扫');
+  s.aimAngleDeg = 118;
+  s.aimDir = 1;
+  updateGame(sweepGame, 0.05);
+  assert.equal(s.aimAngleDeg, 120, '到上界应停在 120°');
+  assert.equal(s.aimDir, -1, '到上界后反向');
+});
+
+test('flamethrower hits enemies inside its 60-degree cone only, not a full circle around impact', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '6', 400, 170), true);
+  const tower = game.towers[0];
+  assert.equal(tower.kind, 'cone');
+  assert.equal(tower.attackArcDeg, 60);
+  tower.fireRate = 0.01; // 只打一发，便于检查扇形一次命中的范围
+
+  const base = {
+    configId: 'grunt', name: '小兵', hp: 99999, maxHp: 99999,
+    speed: 0, baseSpeed: 0, pathIndex: 2, slowUntil: 0,
+    reward: 1, leakDamage: 1, color: '#facc15'
+  };
+  game.status = 'running';
+  game.wave = 2;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  game.enemies = [
+    { ...base, id: 'cone-primary', x: 400, y: 230, progress: 900 }, // 正下方，塔的主目标
+    { ...base, id: 'cone-inside', x: 420, y: 230, progress: 100 }, // 距主目标方向 ~18°，扇内
+    { ...base, id: 'cone-outside', x: 460, y: 190, progress: 50 } // 距主目标方向 ~72°，扇外（仍在射程内）
+  ];
+  updateGame(game, 0.05);
+  assert.equal(game.projectiles.length, 1);
+  assert.equal(game.projectiles[0].kind, 'cone');
+  simulate(game, 0.5);
+  const hp = (id) => game.enemies.find((e) => e.id === id).hp;
+  assert.equal(hp('cone-primary'), 99995, '主目标（扇面中轴）受伤');
+  assert.equal(hp('cone-inside'), 99995, '60° 扇面内的敌人受伤');
+  assert.equal(hp('cone-outside'), 99999, '扇面外、但在圆形射程内的敌人不能受伤');
+});
+
+test('an elite attack targets only one tower per shot, even when several towers are in range', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '1', 400, 170), true);
+  assert.equal(placeTower(game, '1', 480, 170), true);
+  const [nearTower, farTower] = game.towers;
+  game.status = 'running';
+  game.wave = 2;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  game.enemies = [{
+    ...eliteTemplate, id: 'one-target-test', x: 430, y: 230, pathIndex: 2,
+    speed: 0, baseSpeed: 0, eliteKind: 'archer', attackRange: 110, attackInterval: 2,
+    attackDamage: 1, eliteColor: '#fde68a'
+  }];
+  updateGame(game, 0.05);
+  assert.equal(game.enemyProjectiles.length, 1);
+  assert.equal(game.enemyProjectiles[0].targetId, nearTower.id, '只锁定最近的一只塔');
+  simulate(game, 0.5);
+  assert.equal(nearTower.hp, 4, '被瞄准的塔掉 1 血');
+  assert.equal(farTower.hp, 5, '射程内另一只塔不受伤（攻击不溅射塔）');
+});
+
 test('UI helpers stay consistent: distanceToPath', () => {
   const game = createGame();
   assert.ok(distanceToPath(game.path, 400, 110) < 1e-6, '路径上的点距离应为 0');

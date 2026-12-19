@@ -571,16 +571,59 @@ function getHasteMultiplier(game) {
   return game.elapsed < (game.buffs?.hasteUntil ?? 0) ? HASTE_FACTOR : 1;
 }
 
+function angleDiffDeg(a, b) {
+  let d = (a - b) % 360;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
+/**
+ * 机枪类 `rotationMode === 'sweep'` 的炮管朝向：在 `sweepArcDeg` 范围内来回扫，
+ * 每秒扫 `sweepSpeedDeg` 度。当前朝向 angleDeg 是后面判断 120°/60° 扇形射界的中心。
+ */
+function advanceTowerAim(tower, dt) {
+  if (!tower || tower.rotationMode !== 'sweep') return;
+  const sweep = Math.max(0, Number(tower.sweepArcDeg) || 0);
+  if (!(sweep > 0)) return;
+  const center = Number(tower.arcCenterDeg) || 0;
+  const speed = Math.max(1, Number(tower.sweepSpeedDeg) || 90);
+  const lo = center - sweep / 2;
+  const hi = center + sweep / 2;
+  let angle = Number(tower.aimAngleDeg);
+  if (!Number.isFinite(angle)) angle = center;
+  let dir = Number(tower.aimDir) || 1;
+  angle += dir * speed * dt;
+  if (angle >= hi) {
+    angle = hi;
+    dir = -1;
+  } else if (angle <= lo) {
+    angle = lo;
+    dir = 1;
+  }
+  tower.aimAngleDeg = angle;
+  tower.aimDir = dir;
+}
+
 /**
  * 索敌优先级：射程内 progress 最大的敌人 —— 也就是沿路径走得最远、离城墙最近的那个。
  * 先打离城墙最近的，能最大限度减少漏怪；progress 相同则保留先遇到的。
+ * `rotationMode === 'sweep'` 且配置了 attackArcDeg 的塔（机枪）只能打当前朝向的扇形内；
+ * rotationMode === 'full' 的塔（喷火器/重机枪等）可以 360° 转向任何敌人。
  */
 function findTarget(game, tower) {
+  const useArc = tower.rotationMode === 'sweep' && Number(tower.attackArcDeg) > 0;
+  const halfArc = useArc ? Number(tower.attackArcDeg) / 2 : 0;
+  const aim = Number(tower.aimAngleDeg) || 0;
   let best = null;
   for (const enemy of game.enemies) {
     if (enemy.hp <= 0) continue;
     const dist = Math.hypot(enemy.x - tower.x, enemy.y - tower.y);
     if (dist > tower.range) continue;
+    if (useArc) {
+      const toEnemy = Math.atan2(enemy.y - tower.y, enemy.x - tower.x) * 180 / Math.PI;
+      if (Math.abs(angleDiffDeg(toEnemy, aim)) > halfArc + 0.01) continue;
+    }
     if (!best || enemy.progress > best.progress) best = enemy;
   }
   return best;
@@ -627,6 +670,7 @@ function gameTimeAllows(buff) {
 function updateTowers(game, dt) {
   const haste = getHasteMultiplier(game);
   for (const tower of game.towers) {
+    advanceTowerAim(tower, dt);
     tower.cooldown = Math.max(0, (Number(tower.cooldown) || 0) - dt * haste);
     if (tower.cooldown > 0) continue;
 
@@ -643,6 +687,12 @@ function updateTowers(game, dt) {
       continue;
     }
     if (perShot > 0) game.gold -= perShot;
+
+    // 360° 旋转的塔（喷火器/重机枪/火炮/激光）开火时把朝向对准当前目标：
+    // 喷火器的 60° 扇形伤害以这个方向为中轴；渲染的扇形范围也用它。
+    if (tower.rotationMode === 'full') {
+      tower.aimAngleDeg = Math.atan2(target.y - tower.y, target.x - tower.x) * 180 / Math.PI;
+    }
 
     // cooldown 是「距离下一次开火还差多少秒」：接下来要等 1 / 每秒攻击次数
     const fireRate = Math.max(0.01, Number(tower.fireRate) || 1);
@@ -690,6 +740,11 @@ function updateTowers(game, dt) {
       targetId: target.id,
       color: tower.color,
       pierce: Number(tower.pierce) || 0,
+      // 扇形喷火（cone）的命中判定用：起点、扇面角度、扇面长度。
+      originX: tower.x,
+      originY: tower.y,
+      attackArcDeg: Number(tower.attackArcDeg) || 0,
+      coneLength: Number(tower.coneLength) || Number(tower.range) || 0,
       pierceFalloff: Number(tower.pierceFalloff) || 0,
       slowFactor: Number(tower.slowFactor) || 0,
       slowDuration: Number(tower.slowDuration) || 0,
@@ -796,12 +851,22 @@ function resolveHit(game, proj, target) {
     return;
   }
 
-  // cone（喷火器）：命中点附近小范围群伤 + 灼烧；pierce>1 的弹幕也走溅射。
+  // cone（喷火器）：真正的 60° 扇形喷火（以开火时朝向为中轴、长度 tower.range）。
+  // 以前是「命中点周围 40px 的圆」，和卡牌说明里的“60度射角范围”不符，2.1 修正为扇形。
   if (proj.kind === 'cone') {
-    const radius = Number(proj.splashRadius) || 40;
+    const ox = Number.isFinite(proj.originX) ? proj.originX : proj.x;
+    const oy = Number.isFinite(proj.originY) ? proj.originY : proj.y;
+    const reach = Number(proj.coneLength) || Math.max(1, Math.hypot(proj.targetX - ox, proj.targetY - oy));
+    const halfArc = Math.max(1, Number(proj.attackArcDeg) || 60) * Math.PI / 360;
+    const aim = Math.atan2(proj.targetY - oy, proj.targetX - ox);
     for (const enemy of game.enemies) {
       if (enemy.hp <= 0) continue;
-      if (Math.hypot(enemy.x - proj.x, enemy.y - proj.y) <= radius) applyOnHit(game, proj, enemy, damage);
+      const dx = enemy.x - ox;
+      const dy = enemy.y - oy;
+      if (dx * dx + dy * dy > reach * reach) continue;
+      const diff = Math.atan2(Math.sin(Math.atan2(dy, dx) - aim), Math.cos(Math.atan2(dy, dx) - aim));
+      if (Math.abs(diff) > halfArc + 1e-6) continue;
+      applyOnHit(game, proj, enemy, damage);
     }
     return;
   }
@@ -912,6 +977,14 @@ export function placeTower(game, configId, x, y) {
     projectile: cfg.projectile || kind,
     attackArcDeg: Number(cfg.attackArcDeg) || 0,
     sweepArcDeg: Number(cfg.sweepArcDeg) || 0,
+    arcCenterDeg: Number(cfg.arcCenterDeg) || 0,
+    sweepSpeedDeg: Number(cfg.sweepSpeedDeg) || 0,
+    coneLength: Number(cfg.coneLength) || 0,
+    minRange: Number(cfg.minRange) || 0,
+    maxRange: Number(cfg.maxRange) || 0,
+    // 当前炮管/瞄准朝向（度）。sweep 模式每帧由 advanceTowerAim 更新；full 模式开火时对准目标。
+    aimAngleDeg: Number(cfg.arcCenterDeg) || 0,
+    aimDir: 1,
     aoeRadius: Number(cfg.aoeRadius) || 0,
     burnDamage: Number(cfg.burnDamage) || 0,
     burnDuration: Number(cfg.burnDuration) || 0,
