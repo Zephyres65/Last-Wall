@@ -378,6 +378,21 @@ test('wave plan: wave2 1 archer, wave4 1 firebomber + 5 minions, wave5 3 elites,
   assert.ok(g.enemies.some((e) => e.configId === 'grunt' && !e.elite), '同波的基础怪仍然是普通小兵');
 });
 
+test('the elite/minion spawn plan only applies to level 1; other levels keep the raw wave config', () => {
+  for (let level = 1; level < 3; level += 1) {
+    for (let w = 1; w <= 5; w += 1) {
+      const game = createGame(level);
+      game.wave = w - 1;
+      startWave(game);
+      const all = [...game.enemies, ...game.spawnQueue];
+      const expected = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
+      assert.equal(all.length, expected, `第 ${level + 1} 关第 ${w} 波应是原始配置数量`);
+      assert.equal(all.filter((e) => String(e.configId).startsWith('elite-')).length, 0,
+        `第 ${level + 1} 关第 ${w} 波不应出现精英（编成只对第 1 关生效）`);
+    }
+  }
+});
+
 test('placed towers start with 5 HP and display fields', () => {
   const game = createGame();
   assert.equal(placeTower(game, '1', 400, 170), true);

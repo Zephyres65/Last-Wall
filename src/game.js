@@ -31,7 +31,7 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261219t' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261219u' with { type: 'json' };
 import levelsData from '../data/levels.json?v=20261219p' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
@@ -86,6 +86,11 @@ const ELITE_WAVE_PLAN = new Map([
   [5, { elites: ['elite-archer', 'elite-firebomber'], minions: 0 }]
 ]);
 const EXTRA_MINIONS_ON_PLAIN_WAVE = 3;
+
+// 这套「精英 + 增补小兵」的刷怪编成目前只在第 1 关启用（levelIndex 0）。
+// 其它关卡的刷怪机制待单独设计，先沿用 data/waves.json 的原始配置。
+// 以后要把某关也切到这套编成，把它的 levelIndex 加进来即可。
+const ELITE_PLAN_LEVELS = new Set([0]);
 
 // 特殊效果参数
 const HASTE_FACTOR = 1.5;      // 全体加速：攻速 ×1.5
@@ -301,19 +306,24 @@ export function startWave(game) {
   queue.sort((a, b) => a.at - b.at);
 
   // 按波次编成追加精英与额外小怪（见 ELITE_WAVE_PLAN）。
-  const waveNo = Math.max(1, Math.floor(Number(game.wave) || 1));
-  const plan = ELITE_WAVE_PLAN.get(waveNo) || null;
-  if (plan) {
-    plan.elites.forEach((configId, i) => {
-      queue.push({ at: game.elapsed + 0.6 + i * 1.25, configId });
-    });
-    for (let i = 0; i < plan.minions; i += 1) {
-      queue.push({ at: game.elapsed + 0.9 + i * 0.6, configId: 'grunt' });
-    }
-  } else if (waveNo > 1) {
-    // 非精英波（第 1 波除外）：补 3 个小兵，保持该波压力。
-    for (let i = 0; i < EXTRA_MINIONS_ON_PLAIN_WAVE; i += 1) {
-      queue.push({ at: game.elapsed + 0.4 + i * 0.55, configId: 'grunt' });
+  // 注意：这套编成目前只对第 1 关（levelIndex 0）生效；其它关卡先用 data/waves.json 的原始配置，
+  // 等后续再逐关单独调整刷怪机制。
+  const levelIndex = Number.isInteger(Number(game.levelIndex)) ? Number(game.levelIndex) : 0;
+  if (ELITE_PLAN_LEVELS.has(levelIndex)) {
+    const waveNo = Math.max(1, Math.floor(Number(game.wave) || 1));
+    const plan = ELITE_WAVE_PLAN.get(waveNo) || null;
+    if (plan) {
+      plan.elites.forEach((configId, i) => {
+        queue.push({ at: game.elapsed + 0.6 + i * 1.25, configId });
+      });
+      for (let i = 0; i < plan.minions; i += 1) {
+        queue.push({ at: game.elapsed + 0.9 + i * 0.6, configId: 'grunt' });
+      }
+    } else if (waveNo > 1) {
+      // 非精英波（第 1 波除外）：补 3 个小兵，保持该波压力。
+      for (let i = 0; i < EXTRA_MINIONS_ON_PLAIN_WAVE; i += 1) {
+        queue.push({ at: game.elapsed + 0.4 + i * 0.55, configId: 'grunt' });
+      }
     }
   }
   queue.sort((a, b) => a.at - b.at);
