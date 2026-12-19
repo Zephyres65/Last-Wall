@@ -81,6 +81,7 @@
 - `render.js` 里用 `TOWER_FORM_URLS['<configId>:<tier>']` 选择，tier 1 取 `-lv2`，tier 2 取 `-lv3`；图没加载出来会回落基础图，不会白塔。
 - **新卡面**：`card-machinegun.png` `card-artillery.png` `card-flamethrower.png` `card-ice-laser.png` `card-energy-bean.png` `card-volatile-bean.png` `card-doom-laser.png` `card-heavy-machinegun.png`（卡面里同样没有任何文字，名称/费用仍由 DOM/CSS 叠上去）。
 - **卡牌类型图标按功能区分**（`render.js` 的 `cardIcon`）：箭塔=准星 `target`、炮塔/火炮=炸弹 `bomb`、机枪=瞄准框 `crosshair`、喷火器=火焰 `flame`、冰冻激光塔=雪花 `snowflake`、毁灭激光=闪电 `zap`、重机枪=转速表 `gauge`、能量豆=闪电、不稳定能量豆=火焰；均取自 Lucide（ISC）。
+- **子弹外观按 `projectile.kind` 区分**（`render.js` 的 `drawProjectiles`，2.0 补上）：`arrow` = 绿色长尾箭 + 白色三角箭镞；`cannon` = 带烟火拖尾的圆炮弹（炮塔/火炮用各自 `projectile.color` 区分主题色）；`ice` = 冰晶菱锥；`hitscan` = 机枪双线高速曳光弹；`cone` = 橙黄跳动火舌 + 火星；`beam` = 长条高能光束（冰蓝细束 vs 赤红斩击束）；`barrage` = 重机枪金色重弹头 + 双线曳光（一次 8 发弹幕每一发都看得清）。颜色取 `projectile.color`（=塔的 `color`）；`kind` 缺失的旧弹才回落到 `damage ≥ 15 → cannon，否则 arrow`。
 
 ## 2.0 渲染层接口与给其他 AI 的适配说明（2026-12-19）
 

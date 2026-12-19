@@ -1352,37 +1352,265 @@ function drawEnemies(ctx, state, fx, time) {
   });
 }
 
+// 子弹外观按 game.js 的 projectile.kind 区分；颜色仍用塔自身 theme color（projectile.color），
+// 这样“哪座塔打出的什么弹”与塔形象一一对应。未知 kind / 旧存档回落成箭矢或炮弹。
+const PROJECTILE_FALLBACK_COLORS = {
+  arrow: C.arrow, cannon: C.cannon, ice: C.ice,
+  hitscan: '#fde68a', cone: '#f5b883', beam: C.ice, barrage: '#fbbf24'
+};
+
+function projectileColor(p, kind) {
+  const raw = p && p.color;
+  if (typeof raw === 'string' && /^#[0-9a-f]{3,8}$/i.test(raw)) return raw;
+  return PROJECTILE_FALLBACK_COLORS[kind] || C.arrow;
+}
+
+function isWarmHex(hex) {
+  const h = String(hex).replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const r = parseInt(full.slice(0, 2), 16) || 0;
+  const b = parseInt(full.slice(4, 6), 16) || 0;
+  return r > b;
+}
+
 function drawProjectiles(ctx, state, fx) {
+  const now = Number.isFinite(fx.time) ? fx.time : 0;
   state.projectiles.forEach((p) => {
     const x = Number.isFinite(p.x) ? p.x : 0;
     const y = Number.isFinite(p.y) ? p.y : 0;
     const tx = Number.isFinite(p.targetX) ? p.targetX : x;
     const ty = Number.isFinite(p.targetY) ? p.targetY : y;
     const ang = Math.atan2(ty - y, tx - x);
-    const isCannon = Number.isFinite(p.damage) && p.damage >= 15;
-    const color = isCannon ? C.cannon : C.arrow;
-    const len = 16;
+    let kind = String(p.kind || '').toLowerCase();
+    if (!kind) kind = Number.isFinite(p.damage) && p.damage >= 15 ? 'cannon' : 'arrow';
+    const color = projectileColor(p, kind);
 
     ctx.save();
-    const grad = ctx.createLinearGradient(x, y, x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-    grad.addColorStop(0, alpha(color, 0.85));
-    grad.addColorStop(1, alpha(color, 0));
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = isCannon ? 5 : 3;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-    ctx.stroke();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
 
-    ctx.fillStyle = alpha(color, 0.24);
-    ctx.beginPath();
-    ctx.arc(x, y, isCannon ? 9 : 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff7e6';
-    ctx.beginPath();
-    ctx.arc(x, y, isCannon ? 3.2 : 2.2, 0, Math.PI * 2);
-    ctx.fill();
+    if (kind === 'cannon') {
+      // 炮塔/火炮：带烟火拖尾的圆炮弹
+      let grad = ctx.createLinearGradient(-30, 0, -3, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(1, alpha(color, 0.7));
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-30, 0);
+      ctx.lineTo(-3, 0);
+      ctx.stroke();
+      ctx.fillStyle = alpha(color, 0.24);
+      ctx.beginPath();
+      ctx.arc(-8, 1, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(20,16,28,0.9)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff3ea';
+      ctx.beginPath();
+      ctx.arc(1.2, -1.2, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'ice') {
+      // 冰塔：冰晶菱锥
+      let grad = ctx.createLinearGradient(-24, 0, 2, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(1, alpha(color, 0.75));
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-24, 0);
+      ctx.lineTo(2, 0);
+      ctx.stroke();
+      ctx.fillStyle = alpha(color, 0.24);
+      ctx.beginPath();
+      ctx.arc(0, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(2, -4.5);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(2, 4.5);
+      ctx.closePath();
+      ctx.fillStyle = '#dbeafe';
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(2, -1, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'hitscan') {
+      // 机枪：高速细曳光弹（两道并排的短亮线）
+      let grad = ctx.createLinearGradient(-18, 0, 3, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(0.55, alpha(color, 0.8));
+      grad.addColorStop(1, 'rgba(255,250,225,0.96)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-18, 0);
+      ctx.lineTo(3, 0);
+      ctx.stroke();
+      ctx.strokeStyle = alpha(color, 0.5);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-9, -2.9);
+      ctx.lineTo(1, -2.9);
+      ctx.stroke();
+      ctx.fillStyle = '#fff8dc';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 3.4, 1.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'cone') {
+      // 喷火器：橙黄火舌拖尾 + 跳动火星
+      const wobble = Math.sin(now * 22 + x * 0.09 + y * 0.07);
+      ctx.fillStyle = alpha(color, 0.18);
+      ctx.beginPath();
+      ctx.ellipse(-8, 0, 17, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      let grad = ctx.createLinearGradient(-26, 0, 5, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(0.45, alpha(color, 0.45));
+      grad.addColorStop(0.85, alpha(color, 0.9));
+      grad.addColorStop(1, 'rgba(255,235,190,0.95)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-22, 0);
+      ctx.lineTo(-1, wobble * 1.2);
+      ctx.stroke();
+      ctx.fillStyle = alpha(color, 0.88);
+      ctx.beginPath();
+      ctx.arc(0, wobble * 1.2, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,225,160,0.95)';
+      ctx.beginPath();
+      ctx.arc(1, wobble * 1.2, 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,251,226,0.95)';
+      ctx.beginPath();
+      ctx.arc(1.5, wobble * 1.2 - 0.7, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = alpha('#ffd08a', 0.7);
+      ctx.beginPath();
+      ctx.arc(-15, -3 + wobble * 0.5, 1.2, 0, Math.PI * 2);
+      ctx.arc(-9, 3 - wobble * 0.4, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'beam') {
+      // 冰冻激光 / 毁灭激光：长条高能光束；冷色是冰蓝细束，暖色是赤红斩击束
+      const warm = isWarmHex(color);
+      const pulse = 0.82 + 0.18 * Math.sin(now * 18 + x * 0.04);
+      ctx.fillStyle = alpha(color, (warm ? 0.2 : 0.14) * pulse);
+      ctx.beginPath();
+      ctx.ellipse(-5, 0, warm ? 25 : 20, warm ? 8.5 : 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      let grad = ctx.createLinearGradient(-30, 0, 7, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(warm ? 0.55 : 0.45, alpha(color, warm ? 0.85 : 0.55));
+      grad.addColorStop(1, warm ? 'rgba(255,235,235,0.95)' : 'rgba(240,249,255,0.95)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = warm ? 9 : 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(warm ? -29 : -24, 0);
+      ctx.lineTo(4, 0);
+      ctx.stroke();
+      ctx.strokeStyle = warm ? alpha(color, 0.95) : 'rgba(240,249,255,0.94)';
+      ctx.lineWidth = warm ? 3.2 : 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(5, 0);
+      ctx.stroke();
+      if (warm) {
+        ctx.fillStyle = '#fff1f1';
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(4, -4);
+        ctx.lineTo(1, 0);
+        ctx.lineTo(4, 4);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // 冰晶束：前端菱形冰刃 + 沿束冰晶碎点
+        ctx.fillStyle = '#eff6ff';
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(3, -3.2);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(3, 3.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = alpha('#bfdbfe', 0.85);
+        for (const dx of [-13, -7, -18]) {
+          ctx.beginPath();
+          ctx.arc(dx, Math.sin(now * 8 + dx) * 2, 1.25, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (kind === 'barrage') {
+      // 重机枪：金色重弹头 + 双线曳光（一次 8 发的弹幕每一发都看得清）
+      let grad = ctx.createLinearGradient(-17, 0, 3, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(0.6, alpha(color, 0.8));
+      grad.addColorStop(1, '#fff6cc');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-17, 0);
+      ctx.lineTo(1, 0);
+      ctx.stroke();
+      ctx.strokeStyle = alpha(color, 0.55);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -3.4);
+      ctx.lineTo(0, -3.4);
+      ctx.moveTo(-7, 3.2);
+      ctx.lineTo(1, 3.2);
+      ctx.stroke();
+      ctx.fillStyle = '#fff7d4';
+      ctx.beginPath();
+      ctx.arc(1, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // 箭塔（以及未知 kind 的旧弹）：绿色长尾箭 + 三角形箭镞
+      let grad = ctx.createLinearGradient(-24, 0, 0, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(1, alpha(color, 0.9));
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-24, 0);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#f0fdf4';
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.lineTo(1, -4);
+      ctx.lineTo(1, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = alpha(color, 0.9);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(-18, -3.2);
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(-18, 3.2);
+      ctx.stroke();
+    }
     ctx.restore();
   });
 }
