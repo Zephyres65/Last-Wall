@@ -19,6 +19,12 @@ const CARD_DEFS = Array.isArray(cardsData)
 // 每回合固定手牌数（与 main.js 的 refillHand 目标一致）。
 const HAND_SIZE = 4;
 
+/** 当前毫秒时间（浏览器与 Node 都可用），用于点击去重。 */
+function nowMs() {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') return performance.now();
+  return Date.now();
+}
+
 // 任务 4：波数改为 5 波。
 // 目前 maxWave 由 B 的 game.js 硬编码为 10（MAX_WAVE），data/waves.json 也写满 10 波。
 // C 不越权改 B/A 的文件，所以在 initCardSystem 里做运行时校正（见下方）。
@@ -321,28 +327,44 @@ function ensureShop() {
     refreshShop();
   });
 
-  panel.addEventListener('click', (event) => {
-    const unlock = event.target.closest('[data-unlock]');
-    const energy = event.target.closest('[data-energy]');
+  // 执行一次购买动作；返回是否命中按钮。
+  const runShopAction = (targetEl) => {
+    if (!targetEl || !targetEl.closest) return false;
+    const unlock = targetEl.closest('[data-unlock]');
+    const energy = targetEl.closest('[data-energy]');
     if (unlock) {
       unlockCard(boundCards, boundGame, unlock.getAttribute('data-unlock'));
       refreshShop();
-    } else if (energy) {
+      return true;
+    }
+    if (energy) {
       upgradeEnergy(boundCards, boundGame);
       refreshShop();
+      return true;
     }
-  });
-
-  // 按住面板期间（真实鼠标按下到松开）不要重建 DOM，避免点击被吞。
-  panel.addEventListener('pointerdown', () => { panel.dataset.busy = '1'; });
-  const clearBusy = () => {
-    if (panel.dataset.busy !== '1') return;
-    delete panel.dataset.busy;
-    refreshShop();
+    return false;
   };
-  panel.addEventListener('pointerup', clearBusy);
-  panel.addEventListener('pointercancel', clearBusy);
-  panel.addEventListener('pointerleave', clearBusy);
+
+  // 关键修复：真实浏览器里 click 是在 pointerup 之后派发的。
+  // 如果 pointerup 时就重建了 innerHTML，被按下的按钮已被移除，click 的 target
+  // 会变成面板本身，导致「点了没反应」。所以购买动作在 pointerdown 里就直接执行。
+  let lastPointerActionAt = 0;
+  panel.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (runShopAction(event.target)) {
+        lastPointerActionAt = nowMs();
+        event.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  // 键盘 / 旧浏览器（没有 pointerdown）走 click 兜底；刚由 pointerdown 处理过就跳过。
+  panel.addEventListener('click', (event) => {
+    if (nowMs() - lastPointerActionAt < 600) return;
+    runShopAction(event.target);
+  });
 
   window.addEventListener('lastwall:hudchange', refreshShop);
   window.addEventListener('lastwall:reset', () => {
