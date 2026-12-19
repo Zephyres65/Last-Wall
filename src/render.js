@@ -10,21 +10,25 @@
 //   * 不改 index.html 的 DOM 结构；运行时新增的元素全部挂 lw-* 前缀，尽量不落在既有 ID 里。
 //   * 手牌只产出 .card 元素（draggable + data-index），拖拽出牌的事件委托留给 main.js。
 
-import coverUrl from '../assets/cover.png';
-import towerArrowUrl from '../assets/tower-arrow.png';
-import towerCannonUrl from '../assets/tower-cannon.png';
-import towerIceUrl from '../assets/tower-ice.png';
-import enemyGruntUrl from '../assets/enemy-grunt.png';
-import enemyRunnerUrl from '../assets/enemy-runner.png';
-import enemyBruteUrl from '../assets/enemy-brute.png';
-import cardArrowTowerUrl from '../assets/card-arrow-tower.png';
-import cardCannonTowerUrl from '../assets/card-cannon-tower.png';
-import cardIceTowerUrl from '../assets/card-ice-tower.png';
-import cardRepairWallUrl from '../assets/card-repair-wall.png';
-import cardRallyUrl from '../assets/card-rally.png';
-import cardHasteUrl from '../assets/card-haste.png';
-import cardBarrageUrl from '../assets/card-barrage.png';
-import cardUpgradeUrl from '../assets/card-upgrade.png';
+// 用 new URL + import.meta.url 解析素材路径：浏览器原生支持，Vite 本地开发也支持。
+// 之前用 `import x from '*.png'` 是 Vite 专有语法，GitHub Pages 直接托管源码时
+// 浏览器会把 PNG 当 JS 模块加载（MIME 类型错误），导致整个模块加载失败白屏。
+const asset = (name) => new URL(`../assets/${name}`, import.meta.url).href;
+const coverUrl = asset('cover.png');
+const towerArrowUrl = asset('tower-arrow.png');
+const towerCannonUrl = asset('tower-cannon.png');
+const towerIceUrl = asset('tower-ice.png');
+const enemyGruntUrl = asset('enemy-grunt.png');
+const enemyRunnerUrl = asset('enemy-runner.png');
+const enemyBruteUrl = asset('enemy-brute.png');
+const cardArrowTowerUrl = asset('card-arrow-tower.png');
+const cardCannonTowerUrl = asset('card-cannon-tower.png');
+const cardIceTowerUrl = asset('card-ice-tower.png');
+const cardRepairWallUrl = asset('card-repair-wall.png');
+const cardRallyUrl = asset('card-rally.png');
+const cardHasteUrl = asset('card-haste.png');
+const cardBarrageUrl = asset('card-barrage.png');
+const cardUpgradeUrl = asset('card-upgrade.png');
 
 /* ------------------------------------------------------------------ 常量 */
 
