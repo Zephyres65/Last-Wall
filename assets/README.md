@@ -144,6 +144,8 @@
 
 ## 重新生成
 
-素材由脚本生成，方便统一改色再出图（脚本不在仓库内，避免污染交付物）。
+素材由脚本生成，方便统一改色再出图；生成脚本已放进仓库 `tools/art/`（路径都相对仓库）：
+`make_art_v2.py`（塔/卡面/塔形态）、`make_elite_art.py`（独立精英怪）、`make_showcase.py` / `make_elite_showcase.py`（预览图）。
+预览图全部在 `docs/previews/`（`docs/previews/README.md` 有说明），不参与游戏加载。
 如需替换单张图，只要**保持 512×512、透明背景、无文字、沿用上表调色板**，
 `src/render.js` 里的 `TOWER_URLS` / `ENEMY_URLS` / `CARD_URLS` 会自动按 `id` 匹配，不用改代码。
