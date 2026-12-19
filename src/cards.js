@@ -214,9 +214,19 @@ export function unlockCard(state, game, cardId) {
   if ((Number(game && game.gold) || 0) < cost) return false;
   game.gold -= cost;
   state.unlocked.add(cardId);
-  // 解锁后立刻把这张卡洗进抽牌堆，本局即可抽到。
-  state.drawPile.push(card);
-  state.drawPile = shuffle(state.drawPile);
+  // 解锁后要能马上用：手牌有空位就直接进手牌；手牌已满则替换掉最后一张，
+  // 被替换的卡放回抽牌堆（不丢失），这样玩家解锁后立刻能看到并打出新卡。
+  state.hand = Array.isArray(state.hand) ? state.hand : [];
+  state.drawPile = Array.isArray(state.drawPile) ? state.drawPile : [];
+  if (state.hand.length < HAND_SIZE) {
+    state.hand.push(card);
+  } else {
+    // 手牌已满：用新卡替换最后一张，被换下的卡放回抽牌堆，不丢失。
+    const displaced = state.hand.pop();
+    state.hand.push(card);
+    if (displaced) state.drawPile.push(displaced);
+    state.drawPile = shuffle(state.drawPile);
+  }
   return true;
 }
 
@@ -266,11 +276,15 @@ function ensureShop() {
       '.lw-shop-toggle{margin-left:4px;padding:4px 10px;border:1px solid rgba(214,178,106,.5);',
       'border-radius:6px;background:rgba(214,178,106,.12);color:#eed294;font:600 13px "Microsoft YaHei",system-ui,sans-serif;cursor:pointer;}',
       '.lw-shop-toggle:hover{background:rgba(214,178,106,.24);}',
+      '.lw-shop-toggle.is-afford{border-color:rgba(238,210,148,.95);',
+      'box-shadow:0 0 10px rgba(214,178,106,.45);}',
       '.lw-shop-panel{position:fixed;top:56px;right:12px;width:248px;max-height:80vh;overflow:auto;',
       'background:rgba(15,13,24,.97);border:1px solid rgba(214,178,106,.4);border-radius:10px;',
       'padding:10px;display:none;z-index:70;color:#e8e6f0;font:13px "Microsoft YaHei",system-ui,sans-serif;',
       'box-shadow:0 10px 34px rgba(0,0,0,.55);}',
       '.lw-shop-panel.is-open{display:block;}',
+      '.lw-shop-tip{margin:2px 0 6px;color:#8f8aa8;font-size:11px;line-height:1.5;}',
+      '.lw-shop-buy:not(:disabled):hover{background:rgba(214,178,106,.35);}',
       '.lw-shop-head{font-weight:700;color:#eed294;margin-bottom:8px;}',
       '.lw-shop-section{margin:8px 0 4px;color:#9a97ad;font-size:12px;}',
       '.lw-shop-item{display:flex;align-items:center;justify-content:space-between;width:100%;',
@@ -319,6 +333,17 @@ function ensureShop() {
     }
   });
 
+  // 按住面板期间（真实鼠标按下到松开）不要重建 DOM，避免点击被吞。
+  panel.addEventListener('pointerdown', () => { panel.dataset.busy = '1'; });
+  const clearBusy = () => {
+    if (panel.dataset.busy !== '1') return;
+    delete panel.dataset.busy;
+    refreshShop();
+  };
+  panel.addEventListener('pointerup', clearBusy);
+  panel.addEventListener('pointercancel', clearBusy);
+  panel.addEventListener('pointerleave', clearBusy);
+
   window.addEventListener('lastwall:hudchange', refreshShop);
   window.addEventListener('lastwall:reset', () => {
     shopOpen = false;
@@ -346,6 +371,7 @@ function refreshShop() {
   if (!shopOpen) return;
 
   let html = `<div class="lw-shop-head">金币 ${gold}</div>`;
+  html += '<div class="lw-shop-tip">解锁后卡牌会直接进入手牌（手牌满时进入抽牌堆）。金币靠击杀敌人获得。</div>';
 
   // 高级卡牌仍需要用金币解锁；塔位上限（6 座）与解锁无关，这里只做提示。
   html += '<div class="lw-shop-section">解锁高级卡牌</div>';
@@ -358,7 +384,8 @@ function refreshShop() {
     } else {
       const canBuy = gold >= unlockCost;
       html += `<div class="lw-shop-item${canBuy ? '' : ' is-locked'}"><span>${esc(c.name)}</span>` +
-        `<button type="button" class="lw-shop-buy" data-unlock="${esc(c.id)}"${canBuy ? '' : ' disabled'}>${unlockCost} 金</button></div>`;
+        `<button type="button" class="lw-shop-buy" data-unlock="${esc(c.id)}"${canBuy ? '' : ' disabled'}>` +
+        `${canBuy ? `${unlockCost} 金` : `需 ${unlockCost} 金`}</button></div>`;
     }
   }
 
@@ -372,7 +399,15 @@ function refreshShop() {
   html += `<div class="lw-shop-item"><span>费用上限 Lv.${lv} → ${lv + 1}</span>` +
     `<button type="button" class="lw-shop-buy" data-energy="1"${afford ? '' : ' disabled'}>${cost} 金</button></div>`;
 
+  // 关键修复：main.js 每帧都会派发 lastwall:hudchange（≈60 次/秒）。
+  // 以前这里无条件重建 innerHTML，导致真实鼠标点击在 mousedown 与 click 之间
+  // 元素被替换，点击被吞掉——表现就是「商店点了没反应」。
+  // 现在只在内容真的变化时才重建，并且在面板上按住鼠标期间完全不重建。
+  const sig = html;
+  if (s.panel.dataset.busy === '1') return;
+  if (s.panel.dataset.sig === sig && s.panel.childElementCount > 0) return;
   s.panel.innerHTML = html;
+  s.panel.dataset.sig = sig;
 }
 
 /**

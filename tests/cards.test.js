@@ -133,13 +133,25 @@ test('高级卡默认锁住，花金币解锁后才进牌堆；解锁不影响 6
   assert.equal(unlockCard(state, game, 'artillery'), false, '金币不足不能解锁');
   assert.ok(!state.unlocked.has('artillery'));
 
-  // 金币足够时扣费解锁，并立刻进入抽牌堆
+  // 金币足够时扣费解锁；手牌有空位就直接进手牌，否则进抽牌堆
   game.gold = 100;
   const before = game.gold;
+  state.hand = []; // 手牌留空，验证「解锁即可用」
   assert.equal(unlockCard(state, game, 'artillery'), true, '金币足够应解锁成功');
   assert.equal(game.gold, before - Number(cardById('artillery').unlockCost));
   assert.ok(state.unlocked.has('artillery'));
-  assert.ok(state.drawPile.some((c) => c.id === 'artillery'), '解锁后立刻进入抽牌堆');
+  assert.ok(state.hand.some((c) => c.id === 'artillery'), '手牌有空位时解锁后直接进手牌，立刻可用');
+
+  // 手牌已满时：新卡替换最后一张（立刻可用），被换下的卡回到抽牌堆
+  const state2 = initCardSystem(createGame());
+  state2.hand = CARD_DEFS.filter((c) => c && c.type !== 'empty').slice(0, 4);
+  const displaced = state2.hand[state2.hand.length - 1];
+  const game2 = createGame();
+  game2.gold = 100;
+  assert.equal(unlockCard(state2, game2, 'machinegun'), true);
+  assert.ok(state2.hand.some((c) => c.id === 'machinegun'), '手牌满时解锁的卡替换进手牌，立刻可用');
+  assert.ok(state2.drawPile.some((c) => c.id === displaced.id), '被替换下的卡回到抽牌堆，不会丢失');
+  assert.equal(state2.hand.length, 4, '手牌数量保持 4 张');
 });
 
 test('能量豆给最近的塔挂 2 倍火力 buff，到期恢复', () => {
