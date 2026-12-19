@@ -98,12 +98,12 @@
 3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
 4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
 5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
-6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219k` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219l` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 2.1 精英怪远程攻击 + 塔血量 5（2026-12-19）
 
 - **塔血量**：`placeTower` 创建的塔带 `hp: 5, maxHp: 5`。D 侧在每座塔脚下画 5 颗血点（绿→黄→红），选中面板显示「生命 当前/5」；被打到 0 时从 `game.towers` 移除，并播放碎裂粒子和「塔被摧毁」飘字。升级不会回血。
-- **精英怪是独立于基础怪的新怪种**（不是从基础怪里挑一部分）：`data/enemies.json` 中新增 `elite-archer`（精英弓手，46 血 / 速度 40 / 赏金 2）与 `elite-firebomber`（精英火术士，40 血 / 速度 40 / 赏金 2）两条独立配置。每波在原有基础怪之外**额外加入 `wave` 只精英**（第 1 波 1 只、第 2 波 2 只……第 10 波 10 只），弓手/火术士交替；基础怪数量、血量、配置完全不变。精英有专属立绘 `enemy-elite-archer.png` / `enemy-elite-firebomber.png`（兜帽游侠 + 金冠长弓 / 赤橙法袍 + 火焰法杖），仍叠加渲染层金/橙虚线光环 + 「★ 精英·弓 / ★ 精英·火」标签。
+- **精英怪是独立于基础怪的新怪种**（不是从基础怪里挑一部分）：`data/enemies.json` 中新增 `elite-archer`（精英弓手，46 血 / 速度 40 / 赏金 2）与 `elite-firebomber`（精英火术士，40 血 / 速度 40 / 赏金 2）两条独立配置。每波在原有基础怪之外**额外加入 `wave - 1` 只精英**（第 1 波 0 只、第 2 波 1 只、第 3 波 2 只……第 10 波 9 只，每波 +1），弓手/火术士交替；基础怪数量、血量、配置完全不变。精英有专属立绘 `enemy-elite-archer.png` / `enemy-elite-firebomber.png`（兜帽游侠 + 金冠长弓 / 赤橙法袍 + 火焰法杖），仍叠加渲染层金/橙虚线光环 + 「★ 精英·弓 / ★ 精英·火」标签。
 - **精英弓手**：攻击范围 100px、每 2.2 秒射一箭、伤害 1；**精英火术士**：范围 92px、每 2.3 秒扔一个小火球、伤害 1。只在自己的 `attackRange` 内找目标：射程内同时有塔和城墙时，打「距离最近」的那个；都没有就停火。
 - **敌方子弹**：放在 `game.enemyProjectiles`（与塔的 `projectiles` 分开，不会互相结算）。弓手 `kind: 'enemy-arrow'`（金色尾光 + 暗红箭杆 + 铁色箭头 + 红箭羽）；火术士 `kind: 'fireball'`（橙色光晕 + 跳动火尾 + 亮黄核心 + 火星）。命中塔扣 `tower.hp`，命中城墙扣 `wallHp`；塔血为 0 时被移除。
 - 圆点/箭/火球颜色沿用精英的 `eliteColor`；数据字段：`enemy.elite` / `enemy.eliteKind` / `enemy.attackRange` / `enemy.attackInterval` / `enemy.attackDamage` / `enemy.attackCooldown` / `enemy.attackShotKind` / `enemy.attackShotSpeed`。战斗中单位记录来自 `data/enemies.json` 的原始 stats；队列由 `startWave` 额外追加精英条目。

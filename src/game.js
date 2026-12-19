@@ -229,9 +229,9 @@ export function startWave(game) {
   }
   queue.sort((a, b) => a.at - b.at);
 
-  // 2.1 独立精英怪（不是从基础怪里挑）：本波额外加入「当前波数」只独立精英，
-  // 第 1 波 1 只、之后每波 +1；弓手/火术士交替，配置在 data/enemies.json。
-  const eliteTotal = Math.max(1, Math.floor(Number(game.wave) || 1));
+  // 2.1 独立精英怪（不是从基础怪里挑）：本波额外加入「波数 - 1」只独立精英，
+  // 第 1 波 0 只，第 2 波 1 只、第 3 波 2 只……每波 +1；弓手/火术士交替，配置在 data/enemies.json。
+  const eliteTotal = Math.max(0, Math.floor(Number(game.wave) || 1) - 1);
   for (let i = 0; i < eliteTotal; i += 1) {
     queue.push({
       at: game.elapsed + 0.6 + i * 1.25,
