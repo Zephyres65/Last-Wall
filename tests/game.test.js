@@ -184,6 +184,33 @@ test('tower prefers the enemy closest to the wall (largest progress)', () => {
   void base;
 });
 
+test('塔只攻击临近道路上的小怪：射程够远也打不到远处道路的敌人', () => {
+  const game = createGame();
+  // 冰冻激光塔 range=185，放在 y=170 空带：到上面 y=110 / 中间 y=230 道路 60px，到下面 y=350 道路 180px
+  assert.equal(placeTower(game, '7', 400, 170), true);
+  startWave(game);
+  game.enemies.length = 0;
+  game.spawnQueue.length = 0;
+  const baseEnemy = {
+    configId: 'grunt', name: '小兵', hp: 30, maxHp: 30,
+    baseSpeed: 0, speed: 0, slowUntil: 0, reward: 0, leakDamage: 1
+  };
+  // 远处道路（y=350，第 5 段 pathIndex=4）的敌人虽然在 185 射程内（180px），但不在临近道路上
+  game.enemies.push({
+    ...baseEnemy, id: 'far-road', x: 400, y: 350, pathIndex: 4, progress: 999
+  });
+  updateGame(game, 0.05);
+  assert.equal(game.projectiles.length, 0, '不应攻击远处道路上的小怪');
+
+  // 临近道路（y=230，第 3 段 pathIndex=2）的敌人即使 progress 更小，也应成为目标
+  game.enemies.push({
+    ...baseEnemy, id: 'near-road', x: 400, y: 230, pathIndex: 2, progress: 100
+  });
+  updateGame(game, 0.05);
+  assert.equal(game.projectiles.length, 1);
+  assert.equal(game.projectiles[0].targetId, 'near-road', '应优先攻击临近道路上的小怪');
+});
+
 test('cannon tower deals splash damage to all enemies within 40px of impact', () => {
   const game = createGame();
   assert.equal(placeTower(game, '2', 400, 170), true);

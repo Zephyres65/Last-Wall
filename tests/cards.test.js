@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, updateGame, startWave, placeTower, applyEffect } from '../src/game.js';
-import { initCardSystem, drawCard, playCard, discardCard, CARD_DEFS } from '../src/cards.js';
+import { initCardSystem, drawCard, playCard, discardCard, refreshHand, CARD_DEFS } from '../src/cards.js';
 import cardsData from '../data/cards.json' with { type: 'json' };
 import towersData from '../data/towers.json' with { type: 'json' };
 import wavesData from '../data/waves.json' with { type: 'json' };
@@ -186,6 +186,62 @@ test('毁灭激光穿透伤害逐个递减，一发不会清掉整列小兵', ()
   const alive = game.enemies.filter((e) => e.hp > 0).length;
   assert.ok(game.enemies.some((e) => e.hp < 30), '至少要有敌人吃到激光伤害');
   assert.ok(alive >= 2, `一发不应清掉整列，实际存活 ${alive}`);
+});
+
+/* ---------------- 刷新手牌 ---------------- */
+
+test('refreshHand 消耗 1 点费用，弃掉旧手牌并重新抽 4 张新牌', () => {
+  const game = createGame();
+  const state = initCardSystem(game);
+  const oldHand = [
+    cardById('arrow-tower'), cardById('cannon-tower'),
+    cardById('ice-laser'), cardById('energy-bean')
+  ];
+  const oldIds = new Set(oldHand.map((c) => c.id));
+  const rest = CARD_DEFS.filter((c) => !oldIds.has(c.id));
+  state.hand = oldHand.slice();
+  state.drawPile = rest.slice(); // 6 张别的牌，足够抽 4 张新的
+  state.discardPile = [];
+  state.energy = 3;
+
+  assert.equal(refreshHand(state, 1), true);
+  assert.equal(state.energy, 2, '刷新应消耗 1 点费用');
+  assert.equal(state.hand.length, 4, '刷新后手牌应补满 4 张');
+  assert.ok(state.hand.every((c) => !oldIds.has(c.id)), '刷新后不应还是原来的牌');
+  assert.equal(state.discardPile.length, 4, '旧手牌进入弃牌堆');
+  assert.ok(state.discardPile.every((c) => oldIds.has(c.id)));
+});
+
+test('refreshHand 费用不足时不扣费、手牌不变', () => {
+  const game = createGame();
+  const state = handWith(cardById('arrow-tower'), 0);
+  state.hand.push(cardById('cannon-tower'));
+  const before = state.hand.map((c) => c.id);
+  assert.equal(refreshHand(state, 1), false);
+  assert.equal(state.energy, 0);
+  assert.deepEqual(state.hand.map((c) => c.id), before);
+  assert.equal(state.discardPile.length, 0);
+});
+
+test('refreshHand 抽牌堆不够时先洗弃牌堆，不会立刻把刚刷掉的牌抽回来', () => {
+  const game = createGame();
+  const state = initCardSystem(game);
+  const oldHand = [
+    cardById('arrow-tower'), cardById('cannon-tower'),
+    cardById('ice-laser'), cardById('energy-bean')
+  ];
+  const oldIds = new Set(oldHand.map((c) => c.id));
+  const rest = CARD_DEFS.filter((c) => !oldIds.has(c.id)).slice(0, 4); // 牌堆里只剩 4 张别的牌
+  state.hand = oldHand.slice();
+  state.drawPile = [rest[0]];
+  state.discardPile = rest.slice(1);
+  state.energy = 2;
+
+  assert.equal(refreshHand(state, 1), true);
+  assert.equal(state.energy, 1);
+  assert.equal(state.hand.length, 4);
+  assert.ok(state.hand.every((c) => !oldIds.has(c.id)), '旧手牌不应在本次刷新中立刻被抽回');
+  assert.equal(state.discardPile.length, 4);
 });
 
 /* ---------------- 弃牌 ---------------- */
