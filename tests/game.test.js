@@ -8,7 +8,10 @@ import {
   startWave,
   getState,
   applyEffect,
-  distanceToPath
+  distanceToPath,
+  setLevel,
+  LEVELS,
+  waveHpMultiplier
 } from '../src/game.js';
 import wavesData from '../data/waves.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
@@ -529,4 +532,99 @@ test('UI helpers stay consistent: distanceToPath', () => {
   const game = createGame();
   assert.ok(distanceToPath(game.path, 400, 110) < 1e-6, '路径上的点距离应为 0');
   assert.ok(Math.abs(distanceToPath(game.path, 400, 170) - 60) < 1e-6, '两通道中间的点距离 60');
+});
+
+/* ---------------- C7 五关 + A1 逐波加血 + B5 临近道路索敌 ---------------- */
+
+test('C7: 五关配置齐全，每关有独立路线与环境主题', () => {
+  assert.equal(LEVELS.length, 5, '共 5 关');
+  for (const lv of LEVELS) {
+    assert.ok(lv.name && typeof lv.name === 'string', '每关有名字');
+    assert.ok(Array.isArray(lv.path) && lv.path.length >= 4, `${lv.name} 路线至少 4 个点`);
+    assert.ok(lv.theme && lv.theme.skyTop && lv.theme.ground, `${lv.name} 有环境主题配色`);
+    for (const p of lv.path) {
+      assert.ok(p.x >= 0 && p.x <= 800 && p.y >= 0 && p.y <= 480, `${lv.name} 路径点越界`);
+    }
+  }
+  const routes = new Set(LEVELS.map((lv) => JSON.stringify(lv.path)));
+  assert.equal(routes.size, 5, '五关路线互不相同');
+});
+
+test('C7: createGame 支持指定关卡，setLevel 切换路线并重置战场', () => {
+  const g3 = createGame(2); // 第 3 关
+  assert.equal(g3.levelIndex, 2);
+  assert.equal(g3.levelName, LEVELS[2].name);
+  assert.deepEqual(g3.path.map((p) => p.x), LEVELS[2].path.map((p) => p.x));
+  assert.equal(createGame().levelIndex, 0, '默认第 1 关');
+
+  const g = createGame();
+  placeTower(g, '1', 400, 170);
+  assert.equal(g.towers.length, 1);
+  assert.equal(setLevel(g, 1), true);
+  assert.equal(g.levelIndex, 1);
+  assert.equal(g.wave, 0);
+  assert.equal(g.towers.length, 0, '切关后战场重置');
+  assert.equal(setLevel(g, 99), false, '越界关卡切换失败');
+});
+
+test('A1: 敌人血量逐波递增（第1波为配置值，第3波起增强）', () => {
+  assert.equal(waveHpMultiplier(1), 1);
+  assert.equal(waveHpMultiplier(2), 1);
+  assert.ok(waveHpMultiplier(3) > waveHpMultiplier(2), '第3波起血量增强');
+  assert.ok(waveHpMultiplier(5) > waveHpMultiplier(3), '越往后越血厚');
+  const base = enemyConfig('grunt').hp;
+  const g1 = createGame(); g1.wave = 1; startWave(g1);
+  assert.equal(g1.enemies[0].hp, base, '第1波血量等于配置值');
+  const g5 = createGame(); g5.wave = 4; startWave(g5); // 进入第5波
+  assert.ok(g5.enemies[0].hp > base, '第5波小兵血量高于第1波');
+});
+
+test('B5: 塔只攻击临近道路上的小怪，隔着远路的敌人不被索敌', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '1', 400, 170), true); // 塔在第1、2通道之间的空带
+  game.status = 'running';
+  game.wave = 2;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  const base = {
+    configId: 'grunt', name: '小兵', hp: 99999, maxHp: 99999,
+    speed: 0, baseSpeed: 0, progress: 500, slowUntil: 0,
+    reward: 1, leakDamage: 1, color: '#facc15'
+  };
+  // 近路敌人（y=230 段，塔下方 60px）与远路敌人（y=350 段，塔下方 180px）都在射程附近但分属不同路段
+  game.enemies = [
+    { ...base, id: 'near-road', x: 400, y: 230, pathIndex: 2 },
+    { ...base, id: 'far-road', x: 400, y: 350, pathIndex: 4, range: 999 }
+  ];
+  game.towers[0].range = 250; // 射程足够覆盖两条路，排除射程因素
+  updateGame(game, 0.05);
+  assert.ok(game.projectiles.length >= 1, '至少应向近路敌人开火');
+  const targets = game.projectiles.map((p) => p.targetId);
+  assert.ok(targets.includes('near-road'), '近路敌人应被索敌');
+  assert.ok(!targets.includes('far-road'), '远路敌人不应被索敌');
+});
+
+test('C7: 五关依次推进——每关通关后 setLevel 进入下一关，最后一关停在 won', () => {
+  let level = 0;
+  const visited = [];
+  while (level < LEVELS.length) {
+    const g = createGame(level);
+    visited.push(g.levelName);
+    // 直接把波次推到最后一波并清空敌人，模拟通关
+    g.wave = g.maxWave;
+    g.spawnQueue = [];
+    g.enemies = [];
+    g.status = 'running';
+    updateGame(g, 0.05);
+    assert.equal(g.status, 'won', `${g.levelName} 通关应为 won`);
+    if (level < LEVELS.length - 1) {
+      assert.equal(setLevel(g, level + 1), true);
+      assert.equal(g.status, 'ready');
+      level += 1;
+    } else {
+      break;
+    }
+  }
+  assert.equal(visited.length, 5, '依次经过 5 关');
+  assert.equal(new Set(visited).size, 5, '五关名字各不相同');
 });

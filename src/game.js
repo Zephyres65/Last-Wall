@@ -31,7 +31,19 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261219o' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261219p' with { type: 'json' };
+import levelsData from '../data/levels.json?v=20261219p' with { type: 'json' };
+
+// C 负责的五关配置：每关一条路线 + 一套环境主题。
+// 关卡 1 的路线必须与历史 MAP_PATH 一致，保证既有测试（路径距离）与存档兼容。
+export const LEVELS = Array.isArray(levelsData) ? levelsData : [];
+
+// 逐波强度：第 1、2 波保持配置血量（兼容既有契约），第 3 波起每波 +25%。
+const WAVE_HP_GROWTH = 0.25;
+export function waveHpMultiplier(wave) {
+  const w = Math.max(1, Math.floor(Number(wave) || 1));
+  return 1 + Math.max(0, w - 2) * WAVE_HP_GROWTH;
+}
 
 /* ------------------------------ 常量 / 数值 ------------------------------ */
 
@@ -170,8 +182,16 @@ export function distanceToPath(path, x, y) {
 
 /* ------------------------------ 创建游戏 ------------------------------ */
 
-/** @returns {import('./types.js').GameState} */
-export function createGame() {
+/**
+ * 创建一局游戏。
+ * @param {number} [levelIndex=0] 关卡序号（0 起）。默认第 1 关，路线与历史 MAP_PATH 一致。
+ * @returns {import('./types.js').GameState}
+ */
+export function createGame(levelIndex = 0) {
+  const level = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, Number(levelIndex) || 0))];
+  const path = level && Array.isArray(level.path) && level.path.length >= 2
+    ? level.path.map((p) => ({ x: p.x, y: p.y }))
+    : MAP_PATH.map((p) => ({ x: p.x, y: p.y }));
   return {
     // —— types.js 契约字段 ——
     wallHp: INITIAL_WALL_HP,
@@ -179,7 +199,11 @@ export function createGame() {
     wave: 0,
     maxWave: MAX_WAVE,
     gold: INITIAL_GOLD,
-    path: MAP_PATH.map((p) => ({ x: p.x, y: p.y })),
+    path,
+    // —— 五关系统追加字段（不改契约）——
+    levelIndex: level ? LEVELS.indexOf(level) : 0,
+    levelName: level ? level.name : '边境哨站',
+    theme: level && level.theme ? level.theme : null,
     towers: [],
     enemies: [],
     projectiles: [],
@@ -200,6 +224,33 @@ export function getState(game) {
 }
 
 /* ------------------------------ 波次与出怪 ------------------------------ */
+
+/**
+ * 切换关卡：保留卡组/金币等进度，重置战场到新关卡的第 0 波。
+ * @param {import('./types.js').GameState} game
+ * @param {number} levelIndex 目标关卡序号（0 起）
+ * @returns {boolean} 是否切换成功
+ */
+export function setLevel(game, levelIndex) {
+  if (!game || !LEVELS.length) return false;
+  const idx = Number(levelIndex);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= LEVELS.length) return false;
+  const level = LEVELS[idx];
+  game.levelIndex = idx;
+  game.levelName = level.name;
+  game.theme = level.theme || null;
+  game.path = level.path.map((p) => ({ x: p.x, y: p.y }));
+  game.wave = 0;
+  game.status = 'ready';
+  game.elapsed = 0;
+  game.towers = [];
+  game.enemies = [];
+  game.projectiles = [];
+  game.enemyProjectiles = [];
+  game.spawnQueue = [];
+  if (game.buffs) game.buffs = { hasteUntil: 0 };
+  return true;
+}
 
 /**
  * 开下一波：波次 +1、状态置 running，并按 waves.json 把每种敌人的出生时刻排进队列。
@@ -259,7 +310,9 @@ function spawnEnemy(game, configId) {
   const cfg = enemyConfigs.get(String(configId));
   if (!cfg) return null;
   const start = game.path[0];
-  const hp = Math.max(1, Number(cfg.hp) || 1);
+  // 逐波加血：第 1 波倍率为 1（与配置一致），第 3 波起逐波增强。
+  const hpScale = waveHpMultiplier(game.wave);
+  const hp = Math.max(1, Math.round((Number(cfg.hp) || 1) * hpScale));
   const speed = Math.max(0, Number(cfg.speed) || 0);
   const eliteKind = cfg.eliteKind ? String(cfg.eliteKind) : '';
   const eliteProfile = eliteKind ? (ELITE_PROFILES[eliteKind] || ELITE_PROFILES.archer) : null;
@@ -613,13 +666,60 @@ function advanceTowerAim(tower, dt) {
  * `rotationMode === 'sweep'` 且配置了 attackArcDeg 的塔（机枪）只能打当前朝向的扇形内；
  * rotationMode === 'full' 的塔（喷火器/重机枪等）可以 360° 转向任何敌人。
  */
+// B5：塔只攻击「临近道路」上的小怪。以离塔最近的路段为基准，距离差在这个范围内的
+// 路段都算临近；这样塔不会隔着几条路打到远处通道的怪。测试里手动摆放的敌人可能
+// pathIndex 无效，用坐标兜底找最近路段，保证既有测试不受影响。
+const ROAD_ADJACENT_EXTRA = 130;
+const towerNearbyRoadCache = new WeakMap();
+
+function getTowerNearbySegments(tower, path) {
+  const cached = towerNearbyRoadCache.get(tower);
+  if (cached && cached.path === path) return cached.segments;
+  const segments = new Set();
+  if (!Array.isArray(path) || path.length < 2) {
+    towerNearbyRoadCache.set(tower, { path, segments });
+    return segments;
+  }
+  const dists = [];
+  let minDist = Infinity;
+  for (let i = 1; i < path.length; i += 1) {
+    const d = pointToSegmentDistance(tower.x, tower.y, path[i - 1], path[i]);
+    dists.push(d);
+    if (d < minDist) minDist = d;
+  }
+  const limit = minDist + ROAD_ADJACENT_EXTRA + 1e-9;
+  for (let s = 0; s < dists.length; s += 1) {
+    if (dists[s] <= limit) segments.add(s);
+  }
+  towerNearbyRoadCache.set(tower, { path, segments });
+  return segments;
+}
+
+function getEnemySegmentIndex(enemy, path) {
+  const count = path.length - 1;
+  const idx = Number(enemy.pathIndex);
+  if (Number.isInteger(idx) && idx >= 0 && idx < count) return idx;
+  let best = Infinity;
+  let bestIdx = 0;
+  for (let s = 0; s < count; s += 1) {
+    const d = pointToSegmentDistance(enemy.x, enemy.y, path[s], path[s + 1]);
+    if (d < best) { best = d; bestIdx = s; }
+  }
+  return bestIdx;
+}
+
 function findTarget(game, tower) {
   const useArc = tower.rotationMode === 'sweep' && Number(tower.attackArcDeg) > 0;
   const halfArc = useArc ? Number(tower.attackArcDeg) / 2 : 0;
   const aim = Number(tower.aimAngleDeg) || 0;
+  const path = game.path;
+  const nearbySegments = Array.isArray(path) && path.length >= 2
+    ? getTowerNearbySegments(tower, path)
+    : null;
   let best = null;
   for (const enemy of game.enemies) {
     if (enemy.hp <= 0) continue;
+    if (nearbySegments && !nearbySegments.has(getEnemySegmentIndex(enemy, path))) continue;
     const dist = Math.hypot(enemy.x - tower.x, enemy.y - tower.y);
     if (dist > tower.range) continue;
     if (useArc) {

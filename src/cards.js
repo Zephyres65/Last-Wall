@@ -73,8 +73,9 @@ export function initCardSystem(game) {
     // 任务 C：抽牌堆只放「当前已解锁」的卡，高阶卡未解锁前不会进手牌。
     drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c, null))),
     discardPile: [],
-    energy: 3,
-    maxEnergy: 3,
+    // A1：固定费用上限从 3 提到 4。
+    energy: 4,
+    maxEnergy: 4,
     // 任务 C：已解锁高阶卡的 id 集合。
     unlocked: new Set(),
     // 任务 5：「提高等级」＝提高费用上限（maxEnergy），每级消耗递增金币。
@@ -366,6 +367,38 @@ function refreshShop() {
     `<button type="button" class="lw-shop-buy" data-energy="1"${afford ? '' : ' disabled'}>${cost} 金</button></div>`;
 
   s.panel.innerHTML = html;
+}
+
+/**
+ * 刷新全部手牌：消耗 1 点费用（默认），弃掉当前手牌并重新抽满 HAND_SIZE 张。
+ * 先抽新牌、再把旧手牌放进弃牌堆，避免牌堆较浅时刚刷掉的牌立刻又被抽回手里。
+ * @param {object} state 卡牌系统状态
+ * @param {number} [cost=1] 刷新消耗的费用
+ * @returns {boolean} 是否刷新成功（费用不足 / 没有手牌 / 牌堆异常时返回 false 且不扣费）
+ */
+export function refreshHand(state, cost = 1) {
+  if (!state) return false;
+  const price = Math.max(0, Number(cost) || 0);
+  if ((Number(state.energy) || 0) < price) return false;
+  if (!Array.isArray(state.hand) || state.hand.length === 0) return false;
+  state.drawPile ??= [];
+  state.discardPile ??= [];
+
+  const oldHand = state.hand.splice(0);
+  const fresh = [];
+  for (let i = 0; i < HAND_SIZE; i += 1) {
+    const card = drawCard(state);
+    if (!card) break;
+    fresh.push(card);
+  }
+  if (fresh.length === 0) {
+    state.hand = oldHand;
+    return false;
+  }
+  state.hand = fresh;
+  state.discardPile.push(...oldHand);
+  state.energy -= price;
+  return true;
 }
 
 export { CARD_DEFS, HAND_SIZE };

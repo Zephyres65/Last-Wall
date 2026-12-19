@@ -368,16 +368,25 @@ function sprite(keys) {
 
 /* ------------------------------------------------------------------ 画布静态底图 */
 
-function buildBackground(w, h) {
+function buildBackground(w, h, theme) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
+  // C7：每关环境主题配色；缺省回退到默认夜色。
+  const T = theme || {};
+  const skyTop = T.skyTop || C.skyTop;
+  const skyBottom = T.skyBottom || C.skyBottom;
+  const groundColor = T.ground || C.ground;
+  const hillFar = T.hillFar || '#262436';
+  const hillNear = T.hillNear || '#201e2e';
+  const particle = T.particle || 'rgba(226,226,246,0.45)';
+  const moonColor = T.moon || '#d7dae8';
 
   // 天空
   const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
-  sky.addColorStop(0, C.skyTop);
-  sky.addColorStop(1, C.skyBottom);
+  sky.addColorStop(0, skyTop);
+  sky.addColorStop(1, skyBottom);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
@@ -391,7 +400,7 @@ function buildBackground(w, h) {
     const x = rnd() * w;
     const y = rnd() * h * 0.44;
     const r = rnd() * 1.4 + 0.4;
-    ctx.fillStyle = `rgba(226,226,246,${0.18 + rnd() * 0.55})`;
+    ctx.fillStyle = particle;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -405,7 +414,7 @@ function buildBackground(w, h) {
   halo.addColorStop(1, 'rgba(212,216,236,0)');
   ctx.fillStyle = halo;
   ctx.fillRect(mx - 110, my - 110, 220, 220);
-  ctx.fillStyle = '#d7dae8';
+  ctx.fillStyle = moonColor;
   ctx.beginPath();
   ctx.arc(mx, my, 30, 0, Math.PI * 2);
   ctx.fill();
@@ -426,14 +435,14 @@ function buildBackground(w, h) {
     ctx.closePath();
     ctx.fill();
   };
-  hill(300, '#262436', [[0, 262], [90, 214], [170, 254], [268, 200], [356, 250], [470, 212], [560, 256], [680, 206], [800, 250]]);
-  hill(320, '#201e2e', [[0, 292], [110, 250], [212, 286], [330, 244], [430, 288], [560, 248], [690, 290], [800, 258]]);
+  hill(300, hillFar, [[0, 262], [90, 214], [170, 254], [268, 200], [356, 250], [470, 212], [560, 256], [680, 206], [800, 250]]);
+  hill(320, hillNear, [[0, 292], [110, 250], [212, 286], [330, 244], [430, 288], [560, 248], [690, 290], [800, 258]]);
 
   // 地面
   const ground = ctx.createLinearGradient(0, 300, 0, h);
-  ground.addColorStop(0, '#332f42');
-  ground.addColorStop(0.45, C.ground);
-  ground.addColorStop(1, '#1d1b28');
+  ground.addColorStop(0, skyBottom);
+  ground.addColorStop(0.45, groundColor);
+  ground.addColorStop(1, skyTop);
   ctx.fillStyle = ground;
   ctx.fillRect(0, 300, w, h - 300);
 
@@ -605,6 +614,9 @@ function normalizeState(game, cards) {
   const cs = cards || {};
   return {
     path: sanitizePath(g.path) || FALLBACK_PATH,
+    theme: g.theme && typeof g.theme === 'object' ? g.theme : null,
+    levelIndex: Number.isFinite(g.levelIndex) ? g.levelIndex : 0,
+    levelName: typeof g.levelName === 'string' ? g.levelName : '',
     wallHp: Number.isFinite(g.wallHp) ? g.wallHp : 20,
     maxWallHp: Number.isFinite(g.maxWallHp) && g.maxWallHp > 0 ? g.maxWallHp : 20,
     wave: Number.isFinite(g.wave) ? g.wave : 0,
@@ -3161,7 +3173,8 @@ export function initRenderer(canvas) {
     ctx,
     fx: createFx(),
     last: 0,
-    background: null
+    background: null,
+    backgroundThemeKey: null
   };
   shared.canvas = canvas;
   ensureAssets();
@@ -3207,6 +3220,17 @@ export function render(renderer, game, cards) {
       ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
     }
 
+    // C7：关卡切换时按新环境主题重建静态底图。
+    const themeKey = state.theme ? JSON.stringify(state.theme) : 'default';
+    if (renderer.backgroundThemeKey !== themeKey) {
+      try {
+        renderer.background = buildBackground(w, h, state.theme);
+        renderer.backgroundThemeKey = themeKey;
+      } catch (err) {
+        renderer.background = null;
+        renderer.backgroundThemeKey = themeKey;
+      }
+    }
     if (renderer.background) {
       ctx.drawImage(renderer.background, 0, 0, w, h);
     } else {

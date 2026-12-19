@@ -223,6 +223,47 @@ body::before {
   outline-offset: 2px;
 }
 
+/* C7：关卡标签 */
+#level-info {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(214, 178, 106, 0.42);
+  background: linear-gradient(180deg, #3a3020, #2a2218);
+  color: var(--gold-hi);
+  font-family: var(--num);
+  font-size: 13px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow);
+}
+
+/* A2：开始游戏是整局主行动，最醒目的金色按钮 */
+#game-start {
+  border-color: rgba(214, 178, 106, 0.85);
+  background: linear-gradient(180deg, #6b5630, #4a3a22);
+  color: #ffe9b0;
+  min-width: 92px;
+  box-shadow: 0 0 0 1px rgba(214, 178, 106, 0.35), 0 6px 16px rgba(6, 5, 12, 0.45);
+}
+
+#game-start:hover:not(:disabled) {
+  background: linear-gradient(180deg, #806837, #5a4528);
+  box-shadow: 0 0 0 1px rgba(214, 178, 106, 0.5), 0 8px 18px rgba(214, 178, 106, 0.2);
+}
+
+#game-start[hidden] {
+  display: none;
+}
+
+/* B6：刷新手牌按钮 */
+#refresh-hand {
+  border-color: rgba(147, 197, 253, 0.4);
+  color: var(--ice);
+}
+
 /* 「加速」是主行动，给一点金色 */
 #speed-toggle {
   border-color: rgba(214, 178, 106, 0.5);

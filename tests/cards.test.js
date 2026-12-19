@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, updateGame, startWave, placeTower, applyEffect } from '../src/game.js';
-import { initCardSystem, drawCard, playCard, discardCard, CARD_DEFS } from '../src/cards.js';
+import { initCardSystem, drawCard, playCard, discardCard, refreshHand, CARD_DEFS } from '../src/cards.js';
 import cardsData from '../data/cards.json' with { type: 'json' };
 import towersData from '../data/towers.json' with { type: 'json' };
 import wavesData from '../data/waves.json' with { type: 'json' };
@@ -215,4 +215,27 @@ test('全链路：建塔后开波，塔能自动攻击并击杀敌人', () => {
   startWave(game);
   for (let i = 0; i < 900; i += 1) updateGame(game, 0.05);
   assert.ok(game.gold > goldBefore, '塔应击杀敌人并结算金币');
+});
+
+/* ---------------- B6 刷新手牌（消耗 1 点费用） ---------------- */
+
+test('refreshHand 消耗 1 点费用，弃旧牌并重抽满手牌', () => {
+  const state = initCardSystem(createGame());
+  state.hand = [cardById('arrow-tower'), cardById('cannon-tower')];
+  state.drawPile = [cardById('energy-bean'), cardById('ice-laser'), cardById('machinegun'), cardById('artillery')];
+  state.discardPile = [];
+  state.energy = 4;
+  assert.equal(refreshHand(state, 1), true);
+  assert.equal(state.energy, 3, '扣 1 点费用');
+  assert.equal(state.hand.length, 4, '重新抽满 4 张');
+  assert.equal(state.discardPile.length, 2, '旧手牌进弃牌堆');
+});
+
+test('refreshHand 费用不足时不刷新也不扣费', () => {
+  const state = initCardSystem(createGame());
+  state.hand = [cardById('arrow-tower')];
+  state.energy = 0;
+  assert.equal(refreshHand(state, 1), false);
+  assert.equal(state.hand.length, 1, '手牌不变');
+  assert.equal(state.energy, 0, '费用不变');
 });
