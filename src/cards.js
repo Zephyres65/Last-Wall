@@ -93,6 +93,8 @@ export function initCardSystem(game) {
 
   const state = {
     hand: [],
+    // 手牌上限：正式版 4 张；测试版直接摊开全部卡牌，方便逐张测试。
+    handLimit: ALL_CARDS_FREE ? CARD_DEFS.length : HAND_SIZE,
     // 抽牌堆只放「已解锁」的卡：高级卡未解锁前不会进手牌。
     // 测试版（test.html / ?free=1）例外：全部卡牌直接解锁，方便测试所有塔。
     drawPile: ALL_CARDS_FREE
@@ -245,7 +247,8 @@ export function unlockCard(state, game, cardId) {
   // 被替换的卡放回抽牌堆（不丢失），这样玩家解锁后立刻能看到并打出新卡。
   state.hand = Array.isArray(state.hand) ? state.hand : [];
   state.drawPile = Array.isArray(state.drawPile) ? state.drawPile : [];
-  if (state.hand.length < HAND_SIZE) {
+  const limit = Number(state.handLimit) > 0 ? Number(state.handLimit) : HAND_SIZE;
+  if (state.hand.length < limit) {
     state.hand.push(card);
   } else {
     // 手牌已满：用新卡替换最后一张，被换下的卡放回抽牌堆，不丢失。
@@ -470,7 +473,8 @@ export function refreshHand(state, cost = 1) {
 
   const oldHand = state.hand.splice(0);
   const fresh = [];
-  for (let i = 0; i < HAND_SIZE; i += 1) {
+  const limit = Number(state.handLimit) > 0 ? Number(state.handLimit) : HAND_SIZE;
+  for (let i = 0; i < limit; i += 1) {
     const card = drawCard(state);
     if (!card) break;
     fresh.push(card);

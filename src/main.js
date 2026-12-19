@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261219x';
-import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261219x';
-import { initRenderer, render } from './render.js?v=20261219x';
+import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261219y';
+import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261219y';
+import { initRenderer, render } from './render.js?v=20261219y';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -132,7 +132,9 @@ function emitHud() {
 }
 
 function refillHand() {
-  for (let i = 0; i < 8 && cards.hand.length < 4; i += 1) {
+  // 手牌上限：正式版 4 张；测试版 cards.handLimit 会等于全部卡牌数（摊开所有卡）。
+  const limit = Number(cards.handLimit) > 0 ? Number(cards.handLimit) : 4;
+  for (let i = 0; i < limit + 4 && cards.hand.length < limit; i += 1) {
     const card = safe('drawCard', drawCard, cards);
     if (!card) break;
     cards.hand.push(card);
