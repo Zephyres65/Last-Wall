@@ -101,8 +101,8 @@ test('enemies that reach the wall reduce wallHp and are removed', () => {
   }
   assert.ok(guard < 4000, '本波敌人应该能在限定时间内走完');
   assert.equal(game.enemies.length, 0);
-  // 第 1 波按规则只有小兵，每只漏怪扣 1 点城防；再加 1 只精英弓手射到城墙的 1 箭
-  assert.equal(game.wallHp, Math.max(0, 20 - count - 1));
+  // 第 1 波：5 只小兵漏怪各 -1；另有独立精英弓手：漏怪 -1，还会远程射城墙 -1。
+  assert.equal(game.wallHp, Math.max(0, 20 - count - 2));
 });
 
 test('wallHp never drops below 0 and status becomes lost', () => {
@@ -264,15 +264,21 @@ test('applyEffect nukeEnemies damages every enemy and pays kill rewards', () => 
   const total = game.enemies.length;
   assert.ok(total >= 2);
   const goldBefore = game.gold;
+  const expectedReward = game.enemies.reduce((sum, e) => sum + enemyConfig(e.configId).reward, 0);
 
   const killed1 = applyEffect(game, 'nukeEnemies', 15);
   assert.equal(killed1, 0);
   assert.ok(game.enemies.every((e) => e.hp === enemyConfig(e.configId).hp - 15));
 
   const killed2 = applyEffect(game, 'nukeEnemies', 15);
-  assert.equal(killed2, total);
+  const remaining = game.enemies.length;
+  assert.ok(remaining >= 1, '独立精英弓手 46 血不会被两次 15 伤害打死');
+  assert.equal(killed2, total - remaining);
+  // 再补一发大伤害收掉剩下的精英，并确认所有击杀奖励（含精英）都结算了
+  const killed3 = applyEffect(game, 'nukeEnemies', 100);
+  assert.equal(killed3, remaining);
   assert.equal(game.enemies.length, 0);
-  assert.equal(game.gold, goldBefore + total * enemyConfig('grunt').reward);
+  assert.equal(game.gold, goldBefore + expectedReward);
 });
 
 test('completing the last wave with wallHp remaining sets status to won', () => {
@@ -294,20 +300,40 @@ const eliteTemplate = {
   elite: true, attackDamage: 1, attackCooldown: 0
 };
 
-test('every wave has exactly wave-number elites, alternating archers and firebombers, without adding extra enemies', () => {
+test('elites are independent enemies: each wave adds exactly wave-number extra elite archers/firebombers (not replacing base enemies)', () => {
   for (let w = 1; w <= 10; w += 1) {
     const game = createGame();
     game.wave = w - 1;
     startWave(game);
     const all = [...game.enemies, ...game.spawnQueue];
     const expectedTotal = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
-    const elites = all.filter((e) => e.elite);
-    assert.equal(all.length, expectedTotal, `第 ${w} 波总怪数不变`);
+    const elites = all.filter((e) => String(e.configId || '').startsWith('elite-'));
+    const baseEnemies = all.filter((e) => !String(e.configId || '').startsWith('elite-'));
+    assert.equal(all.length, expectedTotal + w, `第 ${w} 波总怪数 = 基础怪 + ${w} 只独立精英`);
+    assert.equal(baseEnemies.length, expectedTotal, '基础怪数量保持不变');
+    assert.ok(baseEnemies.every((e) => !e.elite), '基础怪不会被改造成精英');
     assert.equal(elites.length, w, `第 ${w} 波应有 ${w} 只精英`);
-    const kinds = elites.map((e) => e.eliteKind);
-    assert.equal(kinds.filter((k) => k === 'archer').length, Math.ceil(w / 2));
-    assert.equal(kinds.filter((k) => k === 'firebomber').length, Math.floor(w / 2));
+    assert.equal(elites.filter((e) => e.configId === 'elite-archer').length, Math.ceil(w / 2));
+    assert.equal(elites.filter((e) => e.configId === 'elite-firebomber').length, Math.floor(w / 2));
+    assert.ok(elites.every((e) => enemyConfig(e.configId)?.elite === true), '精英是 data/enemies.json 中独立的配置');
+    for (const e of game.enemies.filter((x) => x.elite)) {
+      assert.ok(e.attackRange > 0);
+      assert.ok(e.attackShotKind === 'enemy-arrow' || e.attackShotKind === 'fireball');
+    }
   }
+
+  // 独立精英用自己配置的血量/速度/赏金生成（不是基础怪的数值）
+  const g = createGame();
+  startWave(g);
+  simulate(g, 0.7);
+  const spawned = g.enemies.find((e) => e.configId === 'elite-archer');
+  assert.ok(spawned, '第 1 波精英弓手应在 0.6s 后出生');
+  assert.equal(spawned.hp, enemyConfig('elite-archer').hp);
+  assert.equal(spawned.speed, enemyConfig('elite-archer').speed);
+  assert.equal(spawned.reward, enemyConfig('elite-archer').reward);
+  assert.equal(spawned.eliteKind, 'archer');
+  assert.equal(spawned.elite, true);
+  assert.ok(g.enemies.some((e) => e.configId === 'grunt' && !e.elite), '同波的基础怪仍然是普通小兵');
 });
 
 test('placed towers start with 5 HP and display fields', () => {

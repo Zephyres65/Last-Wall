@@ -53,6 +53,8 @@ const towerHeavyMachinegunLv3Url = asset('tower-heavy-machinegun-lv3.png');
 const enemyGruntUrl = asset('enemy-grunt.png');
 const enemyRunnerUrl = asset('enemy-runner.png');
 const enemyBruteUrl = asset('enemy-brute.png');
+const enemyEliteArcherUrl = asset('enemy-elite-archer.png');
+const enemyEliteFirebomberUrl = asset('enemy-elite-firebomber.png');
 const cardArrowTowerUrl = asset('card-arrow-tower.png');
 const cardCannonTowerUrl = asset('card-cannon-tower.png');
 const cardIceTowerUrl = asset('card-ice-tower.png');
@@ -150,7 +152,12 @@ const ENEMY_URLS = {
   runner: enemyRunnerUrl,
   '疾行者': enemyRunnerUrl,
   brute: enemyBruteUrl,
-  '重甲兵': enemyBruteUrl
+  '重甲兵': enemyBruteUrl,
+  // 2.1 独立精英怪（不是基础怪换皮）：精英弓手 / 精英火术士各一张专属立绘
+  'elite-archer': enemyEliteArcherUrl,
+  '精英弓手': enemyEliteArcherUrl,
+  'elite-firebomber': enemyEliteFirebomberUrl,
+  '精英火术士': enemyEliteFirebomberUrl
 };
 
 const CARD_URLS = {
@@ -1359,6 +1366,8 @@ function drawTowerPanel(ctx, state, fx, time) {
 
 function enemyInfo(enemy) {
   const id = String(enemy.configId ?? enemy.id ?? '');
+  if (id.includes('elite-firebomber') || id.includes('精英火')) return { size: 56, color: '#fb923c' };
+  if (id.includes('elite-archer') || id.includes('精英弓')) return { size: 56, color: '#fde68a' };
   if (id.includes('brute') || id.includes('重甲')) return { size: 62, color: '#a78bfa' };
   if (id.includes('runner') || id.includes('疾行')) return { size: 52, color: '#fb923c' };
   if (id.includes('grunt') || id.includes('小兵')) return { size: 50, color: '#facc15' };

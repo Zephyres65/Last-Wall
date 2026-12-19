@@ -77,7 +77,7 @@ const TOWER_MAX_HP = 5;
 // 精英基础血量/速度/赏金沿用原敌人配置，不额外增加波次总怪数（只替换部分敌人的身份）。
 const ELITE_PROFILES = {
   archer: {
-    kind: 'archer', label: '精英弓手', range: 110, interval: 1.9, damage: 1,
+    kind: 'archer', label: '精英弓手', range: 100, interval: 2.2, damage: 1,
     shotSpeed: 300, shotKind: 'enemy-arrow', color: '#fde68a', firstDelay: 0.5
   },
   firebomber: {
@@ -229,19 +229,16 @@ export function startWave(game) {
   }
   queue.sort((a, b) => a.at - b.at);
 
-  // 2.1 精英怪：数量 = 当前波数（第 1 波 1 只，之后每波 +1），从本波队列里均匀挑，
-  // 不改变本波总怪数。弓手与火术士交替：弓手射箭，火术士扔小火球。
-  const eliteCount = Math.min(queue.length, Math.max(1, Math.floor(Number(game.wave) || 1)));
-  const used = new Set();
-  for (let e = 0; e < eliteCount; e += 1) {
-    let idx = Math.min(queue.length - 1, Math.floor(((e + 1) * queue.length) / (eliteCount + 1)));
-    while (used.has(idx) && idx < queue.length - 1) idx += 1;
-    used.add(idx);
-    const item = queue[idx];
-    if (!item) continue;
-    item.elite = true;
-    item.eliteKind = e % 2 === 0 ? 'archer' : 'firebomber';
+  // 2.1 独立精英怪（不是从基础怪里挑）：本波额外加入「当前波数」只独立精英，
+  // 第 1 波 1 只、之后每波 +1；弓手/火术士交替，配置在 data/enemies.json。
+  const eliteTotal = Math.max(1, Math.floor(Number(game.wave) || 1));
+  for (let i = 0; i < eliteTotal; i += 1) {
+    queue.push({
+      at: game.elapsed + 0.6 + i * 1.25,
+      configId: i % 2 === 0 ? 'elite-archer' : 'elite-firebomber'
+    });
   }
+  queue.sort((a, b) => a.at - b.at);
   game.spawnQueue = queue;
 
   // 立刻把「出生时刻已到」的敌人（即每种的第一只）放进场上：
@@ -254,17 +251,18 @@ function spawnDueEnemies(game) {
   if (!Array.isArray(queue) || queue.length === 0) return;
   while (queue.length > 0 && queue[0].at <= game.elapsed + 1e-9) {
     const item = queue.shift();
-    spawnEnemy(game, item.configId, Boolean(item.elite), item.eliteKind);
+    spawnEnemy(game, item.configId);
   }
 }
 
-function spawnEnemy(game, configId, elite = false, eliteKind = '') {
+function spawnEnemy(game, configId) {
   const cfg = enemyConfigs.get(String(configId));
   if (!cfg) return null;
   const start = game.path[0];
   const hp = Math.max(1, Number(cfg.hp) || 1);
   const speed = Math.max(0, Number(cfg.speed) || 0);
-  const eliteProfile = elite ? (ELITE_PROFILES[eliteKind] || ELITE_PROFILES.archer) : null;
+  const eliteKind = cfg.eliteKind ? String(cfg.eliteKind) : '';
+  const eliteProfile = eliteKind ? (ELITE_PROFILES[eliteKind] || ELITE_PROFILES.archer) : null;
   const enemy = {
     id: `e${game.nextIds.enemy}`,
     configId: String(cfg.id),
@@ -284,13 +282,15 @@ function spawnEnemy(game, configId, elite = false, eliteKind = '') {
   };
   if (eliteProfile) {
     enemy.elite = true;
-    enemy.eliteKind = eliteProfile.kind;
-    enemy.attackRange = eliteProfile.range;
-    enemy.attackInterval = eliteProfile.interval;
-    enemy.attackDamage = eliteProfile.damage;
+    enemy.eliteKind = eliteKind;
+    enemy.attackRange = Number(cfg.attackRange) || eliteProfile.range;
+    enemy.attackInterval = Number(cfg.attackInterval) || eliteProfile.interval;
+    enemy.attackDamage = Number(cfg.attackDamage) || eliteProfile.damage;
     enemy.attackCooldown = eliteProfile.firstDelay;
-    enemy.eliteLabel = eliteProfile.label;
-    enemy.eliteColor = eliteProfile.color;
+    enemy.attackShotSpeed = Number(cfg.shotSpeed) || eliteProfile.shotSpeed;
+    enemy.attackShotKind = cfg.shotKind || eliteProfile.shotKind;
+    enemy.eliteLabel = cfg.name || eliteProfile.label;
+    enemy.eliteColor = cfg.color || eliteProfile.color;
   } else {
     enemy.elite = false;
   }
@@ -516,18 +516,20 @@ function updateEnemyAttacks(game, dt) {
       continue;
     }
     const damage = Number(enemy.attackDamage) > 0 ? Number(enemy.attackDamage) : profile.damage;
+    const shotSpeed = Number(enemy.attackShotSpeed) > 0 ? Number(enemy.attackShotSpeed) : profile.shotSpeed;
+    const shotKind = enemy.attackShotKind || profile.shotKind;
     game.enemyProjectiles.push({
       x: Number(enemy.x) || 0,
       y: (Number(enemy.y) || 0) - 14,
       targetX: target.x,
       targetY: target.y,
-      speed: profile.shotSpeed,
+      speed: shotSpeed,
       damage,
-      kind: profile.shotKind,
+      kind: shotKind,
       targetType: target.type,
       targetId: target.type === 'tower' ? target.id : null,
       sourceId: enemy.id,
-      eliteKind: profile.kind,
+      eliteKind: enemy.eliteKind,
       color: enemy.eliteColor || profile.color
     });
     const interval = Number(enemy.attackInterval) > 0 ? Number(enemy.attackInterval) : profile.interval;

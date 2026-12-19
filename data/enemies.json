@@ -1,5 +1,7 @@
 [
   { "id": "grunt", "name": "小兵", "hp": 30, "speed": 45, "reward": 1, "color": "#facc15" },
   { "id": "runner", "name": "疾行者", "hp": 18, "speed": 80, "reward": 1, "color": "#fb923c" },
-  { "id": "brute", "name": "重甲兵", "hp": 90, "speed": 28, "reward": 3, "color": "#a78bfa" }
+  { "id": "brute", "name": "重甲兵", "hp": 90, "speed": 28, "reward": 3, "color": "#a78bfa" },
+  { "id": "elite-archer", "name": "精英弓手", "hp": 46, "speed": 40, "reward": 2, "leakDamage": 1, "color": "#fde68a", "elite": true, "eliteKind": "archer", "attackRange": 100, "attackInterval": 2.2, "attackDamage": 1, "shotSpeed": 300, "shotKind": "enemy-arrow" },
+  { "id": "elite-firebomber", "name": "精英火术士", "hp": 40, "speed": 40, "reward": 2, "leakDamage": 1, "color": "#fb923c", "elite": true, "eliteKind": "firebomber", "attackRange": 92, "attackInterval": 2.3, "attackDamage": 1, "shotSpeed": 190, "shotKind": "fireball" }
 ]
