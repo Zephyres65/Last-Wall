@@ -31,7 +31,7 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261219s' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261219t' with { type: 'json' };
 import levelsData from '../data/levels.json?v=20261219p' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
@@ -73,9 +73,19 @@ const EDGE_MARGIN = 18;      // 塔中心不能贴边
 // 场上塔的数量上限（2.4 新增）：同时最多 6 座，被摧毁/卖掉后才腾出名额。
 const MAX_TOWERS = 6;
 
-// 精英怪出现的波次（2.5）：只在第 2、4、5 波出现；其它波改为额外 +3 个小怪。
-const ELITE_WAVES = new Set([2, 4, 5]);
-const EXTRA_MINIONS_ON_NON_ELITE_WAVE = 3;
+// 精英怪编成（2.6，仅本地测试版调整中）：只在这些波次出现，同时可附带额外小怪。
+//   第 2 波：1 弓手
+//   第 3 波：1 弓手
+//   第 4 波：1 火术士（小兵数量已在 waves.json 里定为 13）
+//   第 5 波：1 弓手 + 1 火术士
+// 其它波（第 1 波除外）额外 +3 个小兵；第 1 波保持原样。
+const ELITE_WAVE_PLAN = new Map([
+  [2, { elites: ['elite-archer'], minions: 0 }],
+  [3, { elites: ['elite-archer'], minions: 0 }],
+  [4, { elites: ['elite-firebomber'], minions: 0 }],
+  [5, { elites: ['elite-archer', 'elite-firebomber'], minions: 0 }]
+]);
+const EXTRA_MINIONS_ON_PLAIN_WAVE = 3;
 
 // 特殊效果参数
 const HASTE_FACTOR = 1.5;      // 全体加速：攻速 ×1.5
@@ -90,9 +100,13 @@ const UPGRADE_RANGE_BONUS = 20;
 // 塔的血量（2.1 新增）：被精英怪的远程攻击打空后，这座塔会从场上移除。
 const TOWER_MAX_HP = 5;
 
-// 精英怪（2.1 新增）：每波会从该波出生队列里挑出「波数」只精英（第 1 波 1 只，之后每波 +1）。
+// 每波结束时所有塔回复的血量（2.7 新增），以及升级时提升的血量上限。
+const TOWER_HEAL_PER_WAVE = 2;
+const TOWER_MAX_HP_UPGRADE_BONUS = 2;
+
+// 精英怪（2.1 新增，2.6 改为按波次编成）：由 ELITE_WAVE_PLAN 决定出现在哪几波、各几弓几火。
 // 精英会在自己的攻击范围内远程攻击「最近的塔或城墙」；范围是硬限制，不在范围里不会开火。
-// 精英基础血量/速度/赏金沿用原敌人配置，不额外增加波次总怪数（只替换部分敌人的身份）。
+// 精英是 data/enemies.json 里的独立怪种，不会替换基础怪。
 const ELITE_PROFILES = {
   archer: {
     kind: 'archer', label: '精英弓手', range: 100, interval: 2.2, damage: 1,
@@ -286,25 +300,26 @@ export function startWave(game) {
   }
   queue.sort((a, b) => a.at - b.at);
 
-  // 2.5 精英怪只在第 2、4、5 波出现（数量上限 3 只）；其它波改为额外 +3 个小怪，但第 1 波保持原样。
-  // 精英波：第 2 波 1 弓；第 4 波 2 弓 + 1 火；第 5 波 2 弓 + 1 火（封顶 3）。
+  // 按波次编成追加精英与额外小怪（见 ELITE_WAVE_PLAN）。
   const waveNo = Math.max(1, Math.floor(Number(game.wave) || 1));
-  const eliteTotal = ELITE_WAVES.has(waveNo) ? Math.min(3, Math.max(1, waveNo - 1)) : 0;
-  if (eliteTotal > 0) {
-    for (let i = 0; i < eliteTotal; i += 1) {
-      queue.push({
-        at: game.elapsed + 0.6 + i * 1.25,
-        configId: i === 1 ? 'elite-firebomber' : 'elite-archer'
-      });
+  const plan = ELITE_WAVE_PLAN.get(waveNo) || null;
+  if (plan) {
+    plan.elites.forEach((configId, i) => {
+      queue.push({ at: game.elapsed + 0.6 + i * 1.25, configId });
+    });
+    for (let i = 0; i < plan.minions; i += 1) {
+      queue.push({ at: game.elapsed + 0.9 + i * 0.6, configId: 'grunt' });
     }
   } else if (waveNo > 1) {
     // 非精英波（第 1 波除外）：补 3 个小兵，保持该波压力。
-    for (let i = 0; i < EXTRA_MINIONS_ON_NON_ELITE_WAVE; i += 1) {
+    for (let i = 0; i < EXTRA_MINIONS_ON_PLAIN_WAVE; i += 1) {
       queue.push({ at: game.elapsed + 0.4 + i * 0.55, configId: 'grunt' });
     }
   }
   queue.sort((a, b) => a.at - b.at);
   game.spawnQueue = queue;
+  // 新一波开始：重置「本波结束回血已结算」标记。
+  game.waveClearHandled = false;
 
   // 立刻把「出生时刻已到」的敌人（即每种的第一只）放进场上：
   // main.js 开波 0.5 秒后会检查 enemies.length===0 判波次结束，首只必须马上在场。
@@ -427,8 +442,31 @@ export function updateGame(game, dt) {
     game.status = 'lost';
     return;
   }
+
+  // 7.5 每波结束：场上每座塔回复 2 点血（不会超过各自的血量上限）。
+  if (!game.waveClearHandled
+    && game.status === 'running'
+    && game.spawnQueue.length === 0
+    && game.enemies.length === 0) {
+    healTowersAtWaveEnd(game);
+    game.waveClearHandled = true;
+  }
+
   if (game.wave >= game.maxWave && game.spawnQueue.length === 0 && game.enemies.length === 0) {
     game.status = 'won';
+  }
+}
+
+/** 每波结束：每座塔回复 TOWER_HEAL_PER_WAVE 点血，但不超过自身 maxHp。 */
+function healTowersAtWaveEnd(game) {
+  if (!Array.isArray(game.towers)) return;
+  for (const tower of game.towers) {
+    if (!tower || !(Number(tower.hp) > 0)) continue;
+    const maxHp = Number.isFinite(Number(tower.maxHp)) && Number(tower.maxHp) > 0
+      ? Number(tower.maxHp)
+      : TOWER_MAX_HP;
+    tower.maxHp = maxHp;
+    tower.hp = Math.min(maxHp, Number(tower.hp) + TOWER_HEAL_PER_WAVE);
   }
 }
 
@@ -1187,6 +1225,12 @@ export function applyEffect(game, effect, value, target) {
       nearest.damage = nearest.damage * UPGRADE_DAMAGE_MULT;
       nearest.range = nearest.range + UPGRADE_RANGE_BONUS;
       nearest.level = (Number(nearest.level) || 0) + 1;
+      // 2.7 新机制：升级时血量上限 +2，并把血量回满（被精英怪打残后可用升级修好）。
+      const hpMax = Number.isFinite(Number(nearest.maxHp)) && Number(nearest.maxHp) > 0
+        ? Number(nearest.maxHp)
+        : TOWER_MAX_HP;
+      nearest.maxHp = hpMax + TOWER_MAX_HP_UPGRADE_BONUS;
+      nearest.hp = nearest.maxHp;
       return true;
     }
     default:

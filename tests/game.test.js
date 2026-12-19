@@ -238,16 +238,49 @@ test('ice tower slows enemies to 60% speed for 2 seconds and then restores it', 
 
 /* ---------------- 阶段三：卡牌效果、波次结束与胜负 ---------------- */
 
-test('applyEffect upgradeTower boosts nearest tower: damage×1.5, range+20', () => {
+test('applyEffect upgradeTower boosts nearest tower: damage×1.5, range+20, and restores tower HP to full', () => {
   const game = createGame();
   placeTower(game, '1', 400, 170);
   const before = { ...game.towers[0] };
   assert.equal(applyEffect(game, 'upgradeTower', 0, { x: 10, y: 400 }), false, '附近没有塔应失败');
+  // 先把塔打残，升级后血量应回满
+  game.towers[0].hp = 2;
   assert.equal(applyEffect(game, 'upgradeTower', 0, { x: 405, y: 172 }), true);
   const t = game.towers[0];
   assert.ok(Math.abs(t.damage - before.damage * 1.5) < 1e-9);
   assert.equal(t.range, before.range + 20);
   assert.equal(t.level, 1);
+  assert.equal(t.maxHp, 7, '升级后血量上限 +2（5 → 7）');
+  assert.equal(t.hp, 7, '升级后血量回满到新上限');
+});
+
+test('each tower heals 2 HP at wave end without exceeding its max HP', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '1', 400, 170), true);
+  const tower = game.towers[0];
+  tower.hp = 1; // 残血
+  startWave(game);
+  let guard = 0;
+  while ((game.enemies.length > 0 || game.spawnQueue.length > 0) && guard < 6000) {
+    updateGame(game, 0.05);
+    guard += 1;
+  }
+  assert.ok(guard < 6000, '第 1 波应能清空');
+  assert.equal(tower.hp, 3, '波末回复 2 点：1 → 3');
+  assert.equal(tower.maxHp, 5, '回血不改变上限');
+
+  // 满血塔在波末不会被治到超过上限
+  const g2 = createGame();
+  placeTower(g2, '1', 400, 170);
+  const t2 = g2.towers[0];
+  t2.hp = 4;
+  startWave(g2);
+  guard = 0;
+  while ((g2.enemies.length > 0 || g2.spawnQueue.length > 0) && guard < 6000) {
+    updateGame(g2, 0.05);
+    guard += 1;
+  }
+  assert.equal(t2.hp, 5, '4 + 2 但封顶到上限 5');
 });
 
 test('applyEffect hasteTowers sets a 5s window and expires', () => {
@@ -297,17 +330,23 @@ const eliteTemplate = {
   elite: true, attackDamage: 1, attackCooldown: 0
 };
 
-test('elites only spawn on waves 2/4/5 (capped at 3); other waves add 3 minions except wave 1', () => {
-  const ELITE_WAVES = new Set([2, 4, 5]);
+test('wave plan: wave2 1 archer, wave4 1 firebomber + 5 minions, wave5 3 elites, other waves +3 minions (wave1 unchanged)', () => {
+  // 与 game.js 的 ELITE_WAVE_PLAN 保持一致
+  const PLAN = {
+    2: { archers: 1, firebombers: 0, minions: 0 },
+    3: { archers: 1, firebombers: 0, minions: 0 },
+    4: { archers: 0, firebombers: 1, minions: 0 },
+    5: { archers: 1, firebombers: 1, minions: 0 }
+  };
   for (let w = 1; w <= 10; w += 1) {
     const game = createGame();
     game.wave = w - 1;
     startWave(game);
     const all = [...game.enemies, ...game.spawnQueue];
     const expectedTotal = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
-    const expectedElites = ELITE_WAVES.has(w) ? Math.min(3, Math.max(1, w - 1)) : 0;
-    // 非精英波：第 1 波保持原样，其余波额外 +3 小兵
-    const expectedMinions = ELITE_WAVES.has(w) || w === 1 ? 0 : 3;
+    const plan = PLAN[w] || null;
+    const expectedElites = plan ? plan.archers + plan.firebombers : 0;
+    const expectedMinions = plan ? plan.minions : (w === 1 ? 0 : 3);
     const elites = all.filter((e) => String(e.configId || '').startsWith('elite-'));
     const baseEnemies = all.filter((e) => !String(e.configId || '').startsWith('elite-'));
     assert.equal(all.length, expectedTotal + expectedElites + expectedMinions,
@@ -315,10 +354,8 @@ test('elites only spawn on waves 2/4/5 (capped at 3); other waves add 3 minions 
     assert.equal(baseEnemies.length, expectedTotal + expectedMinions, '基础怪数量 = 配置数量 + 增补');
     assert.ok(baseEnemies.every((e) => !e.elite), '基础怪不会被改造成精英');
     assert.equal(elites.length, expectedElites, `第 ${w} 波应有 ${expectedElites} 只精英`);
-    const expectedArchers = expectedElites === 0 ? 0 : expectedElites === 3 ? 2 : 1;
-    const expectedFirebombers = expectedElites >= 2 ? 1 : 0;
-    assert.equal(elites.filter((e) => e.configId === 'elite-archer').length, expectedArchers);
-    assert.equal(elites.filter((e) => e.configId === 'elite-firebomber').length, expectedFirebombers);
+    assert.equal(elites.filter((e) => e.configId === 'elite-archer').length, plan ? plan.archers : 0);
+    assert.equal(elites.filter((e) => e.configId === 'elite-firebomber').length, plan ? plan.firebombers : 0);
     assert.ok(elites.every((e) => enemyConfig(e.configId)?.elite === true), '精英是 data/enemies.json 中独立的配置');
     for (const e of game.enemies.filter((x) => x.elite)) {
       assert.ok(e.attackRange > 0);
