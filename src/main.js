@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261219q';
-import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261219q';
-import { initRenderer, render } from './render.js?v=20261219q';
+import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261219r';
+import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261219r';
+import { initRenderer, render } from './render.js?v=20261219r';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -41,6 +41,35 @@ const REFRESH_HAND_COST = 1;
 // 游戏速度：1x / 2x / 3x，只放大游戏时间流速，不改真实帧率。
 const SPEED_STEPS = [1, 2, 3];
 let speedIndex = 0;
+
+/* ------------------------------------------------------------------ 测试版（免费模式） */
+// 只有 test.html（本地/在线测试版）会在加载前设置 window.__LASTWALL_FREE_MODE__ = true，
+// 或者用 ?free=1 打开；正常入口 index.html 不设置，保持原始费用规则。
+// 免费模式下：能量持续补到 99（HUD 显示「费用 ∞」），金币补到 9999，
+// 方便连续测试卡牌与塔的表现。这是「本地测试版」专用，不代表正式平衡。
+const FREE_ENERGY = 99;
+const FREE_GOLD = 9999;
+const FREE_MODE = (() => {
+  try {
+    if (typeof window !== 'undefined' && window.__LASTWALL_FREE_MODE__ === true) return true;
+    if (typeof window !== 'undefined' && window.location) {
+      return new URLSearchParams(window.location.search).get('free') === '1';
+    }
+  } catch (err) {
+    /* 非浏览器环境（测试）直接当普通模式 */
+  }
+  return false;
+})();
+
+/** 免费模式：把能量与金币补到测试用量；普通模式下什么都不做。 */
+function applyFreeMode() {
+  if (!FREE_MODE) return;
+  if (cards) {
+    cards.maxEnergy = Math.max(FREE_ENERGY, Number(cards.maxEnergy) || 0);
+    if (!Number.isFinite(cards.energy) || cards.energy < FREE_ENERGY) cards.energy = FREE_ENERGY;
+  }
+  if (game && (!Number.isFinite(game.gold) || game.gold < FREE_GOLD)) game.gold = FREE_GOLD;
+}
 
 function normalize() {
   game.maxWallHp ??= 20;
@@ -93,7 +122,11 @@ function emitHud() {
     : inCountdown
       ? `下一波 ${Math.ceil(intermission)} 秒`
       : `第 ${game.wave} / ${game.maxWave} 波`;
-  dom.energyInfo.textContent = `费用 ${cards.energy}`;
+  dom.energyInfo.textContent = FREE_MODE ? '费用 ∞' : `费用 ${cards.energy}`;
+  if (FREE_MODE) {
+    dom.energyInfo.title = '本地测试版：无限费用 + 金币充足，仅用于测试卡牌与塔的表现。';
+    document.body.classList.add('lw-free-mode');
+  }
   dom.speedToggle.textContent = `速度 ${SPEED_STEPS[speedIndex]}x`;
   dom.speedToggle.classList.toggle('is-fast', SPEED_STEPS[speedIndex] > 1);
   const gameOver = game.status === 'won' || game.status === 'lost';
@@ -141,6 +174,7 @@ function loop(timestamp) {
   lastTime = timestamp;
   const dt = realDt * SPEED_STEPS[speedIndex];
   clock += dt;
+  applyFreeMode();
 
   if (gameStarted && !paused && game.status !== 'won' && game.status !== 'lost') {
     safe('updateGame', updateGame, game, dt);

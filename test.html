@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#12101a" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>最后一道墙 · 本地测试版（无限费用）</title>
+  <link rel="stylesheet" href="./src/style.css?v=20261219r" />
+  <style>
+    /* 测试版标识条：只在本页出现，正式版 index.html 没有 */
+    .lw-testbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 10px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      background: linear-gradient(180deg, rgba(248, 113, 113, 0.16), rgba(248, 113, 113, 0.06));
+      color: #ffd7d7;
+      font: 600 13px "Microsoft YaHei", system-ui, sans-serif;
+      letter-spacing: 0.2px;
+    }
+    .lw-testbar__tag {
+      flex: 0 0 auto;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #f87171;
+      color: #2a0d0d;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .lw-testbar__note { color: #f2c9c9; font-weight: 500; }
+    .lw-testbar__back {
+      margin-left: auto;
+      color: #ffd7d7;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header id="hud">
+      <span id="level-info">第 1 关 边境哨站</span>
+      <span id="wall-hp">城墙 20</span>
+      <span id="wave-info">第 0 / 5 波</span>
+      <span id="energy-info">费用 ∞</span>
+      <button id="game-start" title="开始本关（快捷键 Enter）">开始游戏</button>
+      <button id="refresh-hand" title="消耗 1 点费用重抽手牌（快捷键 E）">刷新 1费</button>
+      <button id="speed-toggle" title="切换游戏速度（快捷键 F / 1 / 2 / 3）">速度 1x</button>
+      <button id="toggle-pause">暂停</button>
+      <button id="restart">重新开始</button>
+    </header>
+    <div class="lw-testbar">
+      <span class="lw-testbar__tag">本地测试版</span>
+      <span>无限费用 + 金币充足 · 只用于测试卡牌与塔的表现，数值不代表正式平衡</span>
+      <a class="lw-testbar__back" href="./index.html">返回正式版</a>
+    </div>
+    <canvas id="battlefield" width="800" height="480"></canvas>
+    <section id="hand" aria-label="手牌区"></section>
+  </div>
+  <script>
+    // 关键：先声明免费模式，再加载 main.js（它会在启动时读取这个标记）
+    window.__LASTWALL_FREE_MODE__ = true;
+  </script>
+  <script type="module" src="./src/main.js?v=20261219r"></script>
+</body>
+</html>

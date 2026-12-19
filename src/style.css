@@ -1278,3 +1278,25 @@ body.lw-selected-card #battlefield {
     height: 18px;
   }
 }
+/* ---------------------------------------------------------------- 本地测试版入口 / 免费模式标识 */
+.lw-testlink {
+  margin: 10px 0 0;
+  text-align: center;
+  font: 500 12px "Microsoft YaHei", system-ui, sans-serif;
+}
+
+.lw-testlink a {
+  color: #9a97ad;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lw-testlink a:hover {
+  color: #eed294;
+}
+
+body.lw-free-mode #energy-info {
+  color: #eed294;
+  border-color: rgba(214, 178, 106, 0.65);
+  text-shadow: 0 0 10px rgba(238, 210, 148, 0.3);
+}

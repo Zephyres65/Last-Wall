@@ -98,7 +98,7 @@
 3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
 4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
 5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
-6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219q` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219r` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 2.1 精英怪远程攻击 + 塔血量 5（2026-12-19）
 
@@ -162,3 +162,11 @@
 预览图全部在 `docs/previews/`（`docs/previews/README.md` 有说明），不参与游戏加载。
 如需替换单张图，只要**保持 512×512、透明背景、无文字、沿用上表调色板**，
 `src/render.js` 里的 `TOWER_URLS` / `ENEMY_URLS` / `CARD_URLS` 会自动按 `id` 匹配，不用改代码。
+
+## 2.5 在线「本地测试版」入口（2026-12-19）
+
+- 仓库根目录新增 `test.html`：页面顶部有醒目的「本地测试版」红色标识条，写明「无限费用 + 金币充足 · 只用于测试卡牌与塔的表现，数值不代表正式平衡」，并提供「返回正式版」链接。
+- 实现方式：`test.html` 在加载 `src/main.js` 前设置 `window.__LASTWALL_FREE_MODE__ = true`；`main.js` 的 `FREE_MODE` 只在这种情况下（或 URL 带 `?free=1`）生效，把能量补到 99（HUD 显示「费用 ∞」）、金币补到 9999。
+- **正式入口 `index.html` 完全不受影响**：仍是原始费用/金币规则，只在底部加了一行「前往本地测试版」的灰色链接。
+- 其它规则在测试版里与正式版一致：高级卡仍需金币解锁、场上塔上限 6 座、塔间距 34px。
+- 缓存版本 q → r。
