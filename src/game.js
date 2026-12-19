@@ -58,6 +58,10 @@ const MAP_PATH = Object.freeze([
 const PATH_CLEARANCE = 40;   // 塔中心到路径折线的最短距离必须 ≥ 40px
 const TOWER_GAP = 34;        // 塔与塔中心距必须 ≥ 34px
 const EDGE_MARGIN = 18;      // 塔中心不能贴边
+// 「只攻击临近道路」判定：与塔最近的路径段距离差在这个范围内的路径段都算临近道路。
+// 默认地图两条相邻道路相距 120px，塔在两个空带里到两侧道路的距离差最多 40px，
+// 到更远那条道路的距离差 ≥ 120px —— 50px 足够把两侧道路都算进来，又排除远处道路。
+const ROAD_ADJACENT_EXTRA = 50;
 
 // 特殊效果参数
 const HASTE_FACTOR = 1.5;      // 全体加速：攻速 ×1.5
@@ -391,13 +395,65 @@ function getHasteMultiplier(game) {
 }
 
 /**
- * 索敌优先级：射程内 progress 最大的敌人 —— 也就是沿路径走得最远、离城墙最近的那个。
- * 先打离城墙最近的，能最大限度减少漏怪；progress 相同则保留先遇到的。
+ * 计算一座塔的「临近道路」路径段下标集合（段 s 对应 path[s] → path[s+1]）。
+ * 以离塔最近的那段路为基准，距离差 ≤ ROAD_ADJACENT_EXTRA 的路段视为临近道路；
+ * 这样塔只会打它旁边那条/两条路上的小怪，不会隔着别的道路打到远处路上的怪。
+ */
+const towerNearbyRoadCache = new WeakMap();
+
+function getTowerNearbySegments(tower, path) {
+  const cached = towerNearbyRoadCache.get(tower);
+  if (cached && cached.path === path) return cached.segments;
+
+  const segments = new Set();
+  if (!Array.isArray(path) || path.length < 2) {
+    towerNearbyRoadCache.set(tower, { path, segments });
+    return segments;
+  }
+  const dists = [];
+  let minDist = Infinity;
+  for (let i = 1; i < path.length; i += 1) {
+    const d = pointToSegmentDistance(tower.x, tower.y, path[i - 1], path[i]);
+    dists.push(d);
+    if (d < minDist) minDist = d;
+  }
+  const limit = minDist + ROAD_ADJACENT_EXTRA + 1e-9;
+  for (let s = 0; s < dists.length; s += 1) {
+    if (dists[s] <= limit) segments.add(s);
+  }
+  towerNearbyRoadCache.set(tower, { path, segments });
+  return segments;
+}
+
+/** 敌人当前所在路径段下标：优先用移动逻辑维护的 pathIndex，缺失时按坐标找最近路段。 */
+function getEnemySegmentIndex(enemy, path) {
+  const count = path.length - 1;
+  const idx = Number(enemy.pathIndex);
+  if (Number.isInteger(idx) && idx >= 0 && idx < count) return idx;
+  let best = Infinity;
+  let bestIdx = 0;
+  for (let s = 0; s < count; s += 1) {
+    const d = pointToSegmentDistance(enemy.x, enemy.y, path[s], path[s + 1]);
+    if (d < best) {
+      best = d;
+      bestIdx = s;
+    }
+  }
+  return bestIdx;
+}
+
+/**
+ * 索敌优先级：射程内、且位于临近道路上的 progress 最大的敌人 —— 也就是沿路径走得最远、离城墙最近的那个。
+ * 塔只攻击临近道路上的小怪：射程足够远也不会打到远处道路上的敌人。
  */
 function findTarget(game, tower) {
+  const path = game.path;
+  const hasPath = Array.isArray(path) && path.length >= 2;
+  const nearbySegments = hasPath ? getTowerNearbySegments(tower, path) : null;
   let best = null;
   for (const enemy of game.enemies) {
     if (enemy.hp <= 0) continue;
+    if (nearbySegments && !nearbySegments.has(getEnemySegmentIndex(enemy, path))) continue;
     const dist = Math.hypot(enemy.x - tower.x, enemy.y - tower.y);
     if (dist > tower.range) continue;
     if (!best || enemy.progress > best.progress) best = enemy;

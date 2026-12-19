@@ -147,4 +147,37 @@ export function discardCard(state, handIndex) {
   if (card) state.discardPile.push(card);
 }
 
+/**
+ * 刷新全部手牌：消耗 cost 点费用（默认 1），弃掉当前手牌并重新抽满 HAND_SIZE 张。
+ * 先抽新牌、再把旧手牌放进弃牌堆——避免牌堆较浅时刚刷掉的牌立刻又被抽回手里。
+ * @param {object} state 卡牌系统状态
+ * @param {number} [cost=1] 刷新消耗的费用
+ * @returns {boolean} 是否刷新成功（费用不足 / 没有手牌 / 牌堆异常时返回 false 且不扣费）
+ */
+export function refreshHand(state, cost = 1) {
+  if (!state) return false;
+  const price = Math.max(0, Number(cost) || 0);
+  if ((Number(state.energy) || 0) < price) return false;
+  if (!Array.isArray(state.hand) || state.hand.length === 0) return false;
+  state.drawPile ??= [];
+  state.discardPile ??= [];
+
+  const oldHand = state.hand.splice(0);
+  const fresh = [];
+  for (let i = 0; i < HAND_SIZE; i += 1) {
+    const card = drawCard(state);
+    if (!card) break;
+    fresh.push(card);
+  }
+  if (fresh.length === 0) {
+    // 牌堆彻底空了：原样放回手牌，不扣费
+    state.hand = oldHand;
+    return false;
+  }
+  state.hand = fresh;
+  state.discardPile.push(...oldHand);
+  state.energy -= price;
+  return true;
+}
+
 export { CARD_DEFS, HAND_SIZE };

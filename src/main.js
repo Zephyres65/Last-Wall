@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave } from './game.js?v=20261219g';
-import { initCardSystem, drawCard, playCard } from './cards.js?v=20261219g';
-import { initRenderer, render } from './render.js?v=20261219g';
+import { createGame, updateGame, startWave } from './game.js?v=20261219h';
+import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261219h';
+import { initRenderer, render } from './render.js?v=20261219h';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -10,6 +10,7 @@ const dom = {
   wallHp: $('#wall-hp'),
   waveInfo: $('#wave-info'),
   energyInfo: $('#energy-info'),
+  refreshHand: $('#refresh-hand'),
   speedToggle: $('#speed-toggle'),
   pause: $('#toggle-pause'),
   restart: $('#restart'),
@@ -31,6 +32,8 @@ const loggedErrors = new Set();
 // 自动下一波：波次清空后进入 intermission 倒计时（游戏内秒），到点自动开下一波。
 const INTERMISSION_SECONDS = 6;
 let intermission = INTERMISSION_SECONDS;
+// 刷新卡牌按钮消耗的点数（费用）。规则由群内新分工（B #6）确定：刷新手牌消耗 1 点。
+const REFRESH_HAND_COST = 1;
 // 游戏速度：1x / 2x / 3x，只放大游戏时间流速，不改真实帧率。
 const SPEED_STEPS = [1, 2, 3];
 let speedIndex = 0;
@@ -86,8 +89,12 @@ function emitHud() {
   dom.energyInfo.textContent = `费用 ${cards.energy}`;
   dom.speedToggle.textContent = `速度 ${SPEED_STEPS[speedIndex]}x`;
   dom.speedToggle.classList.toggle('is-fast', SPEED_STEPS[speedIndex] > 1);
-  dom.speedToggle.disabled = game.status === 'won' || game.status === 'lost';
-  dom.pause.disabled = game.status === 'won' || game.status === 'lost';
+  const gameOver = game.status === 'won' || game.status === 'lost';
+  dom.speedToggle.disabled = gameOver;
+  dom.pause.disabled = gameOver;
+  // 刷新手牌按钮：结束后或费用不足 1 点时禁用（费用在波次结算后会补满，自动恢复可点）
+  dom.refreshHand.disabled = gameOver || (Number(cards.energy) || 0) < REFRESH_HAND_COST;
+  dom.refreshHand.title = `消耗 ${REFRESH_HAND_COST} 点费用，弃掉当前手牌并重新抽 4 张（快捷键 E）`;
 }
 
 function refillHand() {
@@ -171,6 +178,13 @@ function togglePause() {
   dom.pause.textContent = paused ? '继续' : '暂停';
 }
 
+function refreshHandNow() {
+  if (game.status === 'won' || game.status === 'lost') return false;
+  const ok = safe('refreshHand', refreshHand, cards, REFRESH_HAND_COST) === true;
+  if (ok) emitHud();
+  return ok;
+}
+
 function reset() {
   cancelAnimationFrame(frameId);
   game = createGame();
@@ -193,6 +207,7 @@ function reset() {
 dom.speedToggle.addEventListener('click', () => cycleSpeed());
 dom.pause.addEventListener('click', togglePause);
 dom.restart.addEventListener('click', reset);
+dom.refreshHand.addEventListener('click', () => refreshHandNow());
 
 // 手牌拖拽：D 渲染出的 .card 元素带 data-index 即可，事件委托在这里统一处理。
 dom.hand.addEventListener('dragstart', (event) => {
@@ -236,6 +251,8 @@ window.addEventListener('keydown', (event) => {
     togglePause();
   } else if (key === 'r') {
     reset();
+  } else if (key === 'e') {
+    refreshHandNow();
   } else if (key === 'f') {
     // F：循环切换 1x → 2x → 3x → 1x
     cycleSpeed();
