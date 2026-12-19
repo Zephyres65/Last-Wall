@@ -457,33 +457,34 @@ function refreshShop() {
 }
 
 /**
- * 刷新全部手牌：消耗 1 点费用（默认），弃掉当前手牌并重新抽满 HAND_SIZE 张。
- * 先抽新牌、再把旧手牌放进弃牌堆，避免牌堆较浅时刚刷掉的牌立刻又被抽回手里。
+ * 刷新手牌：消耗 1 点费用（默认），从「当前拥有的卡池」里随机抽 4 张作为新手牌。
+ *
+ * 卡池 = 开局就有的基础卡（箭塔/炮塔/修复塔/不稳定能量豆）
+ *      + 已经用金币解锁的高级卡；
+ * 不会抽到还没解锁的卡。测试版里全部卡都已解锁，所以卡池就是全部 11 张。
+ *
  * @param {object} state 卡牌系统状态
  * @param {number} [cost=1] 刷新消耗的费用
- * @returns {boolean} 是否刷新成功（费用不足 / 没有手牌 / 牌堆异常时返回 false 且不扣费）
+ * @returns {boolean} 是否刷新成功（费用不足 / 没有手牌 / 卡池为空时返回 false 且不扣费）
  */
 export function refreshHand(state, cost = 1) {
   if (!state) return false;
   const price = Math.max(0, Number(cost) || 0);
   if ((Number(state.energy) || 0) < price) return false;
   if (!Array.isArray(state.hand) || state.hand.length === 0) return false;
-  state.drawPile ??= [];
-  state.discardPile ??= [];
+
+  // 当前拥有的卡池：基础卡 + 已解锁高级卡。
+  const pool = CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c, state.unlocked));
+  if (pool.length === 0) return false;
+
+  // 正式版一次抽 4 张（HAND_SIZE）；测试版卡池就是全部卡，直接全摊开。
+  const limit = Number(state.handLimit) > 0 ? Number(state.handLimit) : HAND_SIZE;
+  const take = Math.min(limit, pool.length);
+  const fresh = shuffle(pool).slice(0, take);
 
   const oldHand = state.hand.splice(0);
-  const fresh = [];
-  const limit = Number(state.handLimit) > 0 ? Number(state.handLimit) : HAND_SIZE;
-  for (let i = 0; i < limit; i += 1) {
-    const card = drawCard(state);
-    if (!card) break;
-    fresh.push(card);
-  }
-  if (fresh.length === 0) {
-    state.hand = oldHand;
-    return false;
-  }
   state.hand = fresh;
+  state.discardPile = Array.isArray(state.discardPile) ? state.discardPile : [];
   state.discardPile.push(...oldHand);
   state.energy -= price;
   return true;

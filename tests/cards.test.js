@@ -259,16 +259,45 @@ test('全链路：建塔后开波，塔能自动攻击并击杀敌人', () => {
 
 /* ---------------- B6 刷新手牌（消耗 1 点费用） ---------------- */
 
-test('refreshHand 消耗 1 点费用，弃旧牌并重抽满手牌', () => {
+test('refreshHand 消耗 1 点费用，从「基础卡 + 已解锁」卡池里随机抽 4 张', () => {
   const state = initCardSystem(createGame());
   state.hand = [cardById('arrow-tower'), cardById('cannon-tower')];
-  state.drawPile = [cardById('energy-bean'), cardById('ice-laser'), cardById('machinegun'), cardById('artillery')];
-  state.discardPile = [];
   state.energy = 4;
   assert.equal(refreshHand(state, 1), true);
   assert.equal(state.energy, 3, '扣 1 点费用');
   assert.equal(state.hand.length, 4, '重新抽满 4 张');
   assert.equal(state.discardPile.length, 2, '旧手牌进弃牌堆');
+  // 未解锁任何高级卡时，卡池只有 4 张基础卡，抽出来的必须都在其中
+  const baseIds = ['arrow-tower', 'cannon-tower', 'repair-tower', 'volatile-bean'];
+  for (const c of state.hand) {
+    assert.ok(baseIds.includes(c.id), `未解锁高级卡时不该抽到 ${c.id}`);
+  }
+  assert.equal(new Set(state.hand.map((c) => c.id)).size, 4, '4 张不重复');
+});
+
+test('refreshHand 解锁高级卡后会从更大的卡池里抽取', () => {
+  const game = createGame();
+  const state = initCardSystem(game);
+  game.gold = 100;
+  state.hand = [cardById('arrow-tower')];
+  state.energy = 4;
+  assert.equal(unlockCard(state, game, 'machinegun'), true);
+  assert.equal(unlockCard(state, game, 'artillery'), true);
+  const poolSize = CARD_DEFS.filter((c) => !['machinegun', 'artillery', 'flamethrower', 'ice-laser',
+    'energy-bean', 'doom-laser', 'heavy-machinegun'].includes(c.id) || ['machinegun', 'artillery'].includes(c.id)).length;
+  const seen = new Set();
+  for (let i = 0; i < 30; i += 1) {
+    state.energy = 9;
+    state.hand = [cardById('arrow-tower')];
+    assert.equal(refreshHand(state, 1), true);
+    for (const c of state.hand) seen.add(c.id);
+  }
+  for (const id of seen) {
+    assert.ok(!['flamethrower', 'ice-laser', 'energy-bean', 'doom-laser', 'heavy-machinegun'].includes(id),
+      `未解锁的 ${id} 不应出现在手牌`);
+  }
+  assert.ok(seen.has('machinegun') || seen.has('artillery'), '多次刷新应能抽到已解锁的卡');
+  void poolSize;
 });
 
 test('refreshHand 费用不足时不刷新也不扣费', () => {
