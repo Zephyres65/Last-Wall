@@ -1723,9 +1723,15 @@ function ensureOverlay() {
       <p class="lw-overlay-kicker"></p>
       <h2 class="lw-overlay-title"></h2>
       <p class="lw-overlay-sub"></p>
-      <p class="lw-overlay-hint">按 R 或点「重新开始」再来一局</p>
+      <button type="button" class="lw-overlay-restart" data-restart>重新开始</button>
+      <p class="lw-overlay-hint">也可以按 R 再来一局</p>
     </div>`;
   app.appendChild(el);
+  el.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-restart]');
+    if (!button) return;
+    window.dispatchEvent(new CustomEvent('lastwall:restart-request'));
+  });
   shared.overlay = el;
   return el;
 }

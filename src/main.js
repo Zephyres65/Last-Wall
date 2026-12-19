@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave } from './game.js?v=20261219b';
-import { initCardSystem, drawCard, playCard } from './cards.js?v=20261219b';
-import { initRenderer, render } from './render.js?v=20261219b';
+import { createGame, updateGame, startWave } from './game.js?v=20261219c';
+import { initCardSystem, drawCard, playCard } from './cards.js?v=20261219c';
+import { initRenderer, render } from './render.js?v=20261219c';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -215,6 +215,8 @@ dom.canvas.addEventListener('drop', (event) => {
   const y = (event.clientY - rect.top) * (dom.canvas.height / rect.height);
   safe('playCard', playCard, cards, index, game, { x, y });
 });
+
+window.addEventListener('lastwall:restart-request', reset);
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
