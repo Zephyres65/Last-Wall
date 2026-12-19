@@ -11,7 +11,6 @@ const dom = {
   wallHp: $('#wall-hp'),
   waveInfo: $('#wave-info'),
   energyInfo: $('#energy-info'),
-  gameStart: $('#game-start'),
   refreshHand: $('#refresh-hand'),
   speedToggle: $('#speed-toggle'),
   pause: $('#toggle-pause'),
@@ -34,8 +33,6 @@ const loggedErrors = new Set();
 // 自动下一波：波次清空后进入 intermission 倒计时（游戏内秒），到点自动开下一波。
 const INTERMISSION_SECONDS = 6;
 let intermission = INTERMISSION_SECONDS;
-// A2：整局默认不自动开始，需点「开始游戏」后才进入倒计时/开波。
-let gameStarted = false;
 // B6：刷新手牌消耗 1 点费用（快捷键 E）。
 const REFRESH_HAND_COST = 1;
 // 游戏速度：1x / 2x / 3x，只放大游戏时间流速，不改真实帧率。
@@ -116,12 +113,10 @@ function emitHud() {
   dom.levelInfo.textContent = `第 ${(game.levelIndex ?? 0) + 1} 关 ${game.levelName || ''}`;
   dom.wallHp.textContent = `城墙 ${game.wallHp}/${game.maxWallHp}`;
   // 波间倒计时显示「下一波 N 秒」，战斗中显示常规波次。
-  const inCountdown = gameStarted && game.status === 'ready' && intermission > 0 && !gameOverReported;
-  dom.waveInfo.textContent = !gameStarted
-    ? '点击开始游戏'
-    : inCountdown
-      ? `下一波 ${Math.ceil(intermission)} 秒`
-      : `第 ${game.wave} / ${game.maxWave} 波`;
+  const inCountdown = game.status === 'ready' && intermission > 0 && !gameOverReported;
+  dom.waveInfo.textContent = inCountdown
+    ? `下一波 ${Math.ceil(intermission)} 秒`
+    : `第 ${game.wave} / ${game.maxWave} 波`;
   dom.energyInfo.textContent = FREE_MODE ? '费用 ∞' : `费用 ${cards.energy}`;
   if (FREE_MODE) {
     dom.energyInfo.title = '本地测试版：无限费用 + 金币充足，仅用于测试卡牌与塔的表现。';
@@ -133,9 +128,7 @@ function emitHud() {
   dom.speedToggle.disabled = gameOver;
   dom.pause.disabled = gameOver;
   // 刷新按钮：结束后或费用不足 1 点时禁用。
-  dom.refreshHand.disabled = gameOver || !gameStarted || (Number(cards.energy) || 0) < REFRESH_HAND_COST;
-  // 开始按钮：整局只在开始前可点，之后隐藏；通关进入下一关时由 advanceLevel 重新显示。
-  dom.gameStart.hidden = gameStarted;
+  dom.refreshHand.disabled = gameOver || (Number(cards.energy) || 0) < REFRESH_HAND_COST;
 }
 
 function refillHand() {
@@ -176,7 +169,7 @@ function loop(timestamp) {
   clock += dt;
   applyFreeMode();
 
-  if (gameStarted && !paused && game.status !== 'won' && game.status !== 'lost') {
+  if (!paused && game.status !== 'won' && game.status !== 'lost') {
     safe('updateGame', updateGame, game, dt);
     checkWaveComplete();
     // 波间倒计时同样受速度影响：加速时准备时间也更快结束。
@@ -207,17 +200,9 @@ function beginWave() {
   waveStartedAt = clock;
 }
 
-// A2：点「开始游戏」后才进入倒计时与第一波。
-function startGame() {
-  if (gameStarted || game.status === 'won' || game.status === 'lost') return;
-  gameStarted = true;
-  intermission = INTERMISSION_SECONDS;
-  emitHud();
-}
-
 // B6：消耗 1 点费用刷新手牌。
 function refreshHandNow() {
-  if (!gameStarted || game.status === 'won' || game.status === 'lost') return false;
+  if (game.status === 'won' || game.status === 'lost') return false;
   const ok = safe('refreshHand', refreshHand, cards, REFRESH_HAND_COST) === true;
   if (ok) emitHud();
   return ok;
@@ -230,7 +215,6 @@ function advanceLevel() {
   const ok = safe('setLevel', setLevel, game, next) === true;
   if (!ok) return false;
   gameOverReported = false;
-  gameStarted = false;
   intermission = INTERMISSION_SECONDS;
   paused = false;
   cards.energy = cards.maxEnergy ?? 4;
@@ -264,7 +248,6 @@ function reset() {
   cards = initCardSystem(game);
   renderer = initRenderer(dom.canvas);
   paused = false;
-  gameStarted = false;
   gameOverReported = false;
   clock = 0;
   waveStartedAt = 0;
@@ -278,7 +261,6 @@ function reset() {
   frameId = requestAnimationFrame(loop);
 }
 
-dom.gameStart.addEventListener('click', startGame);
 dom.refreshHand.addEventListener('click', () => refreshHandNow());
 dom.speedToggle.addEventListener('click', () => cycleSpeed());
 dom.pause.addEventListener('click', togglePause);
@@ -326,8 +308,6 @@ window.addEventListener('keydown', (event) => {
     togglePause();
   } else if (key === 'r') {
     reset();
-  } else if (key === 'enter') {
-    startGame();
   } else if (key === 'e') {
     refreshHandNow();
   } else if (key === 'f') {
@@ -351,12 +331,10 @@ window.lastWall = {
   get speed() { return SPEED_STEPS[speedIndex]; },
   get intermission() { return intermission; },
   reset,
-  startGame,
   beginWave,
   advanceLevel,
   cycleSpeed,
-  get gameStarted() { return gameStarted; },
   get levelIndex() { return game.levelIndex ?? 0; }
 };
 
-console.log('[最后一道墙] 集成层已就绪：点开始游戏进入关卡，E 刷新手牌，F/1/2/3 切换速度。');
+console.log('[最后一道墙] 集成层已就绪：波次自动开始，E 刷新手牌，F/1/2/3 切换速度。');
