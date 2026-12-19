@@ -11,13 +11,48 @@
 import cardsData from '../data/cards.json' with { type: 'json' };
 import { placeTower, applyEffect } from './game.js';
 
-// 10 张卡牌配置，由 C 维护在 data/cards.json，代码不硬编码。
+// 11 张卡牌配置（原 10 张 + 新增「修复塔」），由 C 维护在 data/cards.json，代码不硬编码。
 const CARD_DEFS = Array.isArray(cardsData)
   ? cardsData
   : Array.isArray(cardsData?.items) ? cardsData.items : Object.values(cardsData || {});
 
 // 每回合固定手牌数（与 main.js 的 refillHand 目标一致）。
 const HAND_SIZE = 4;
+
+// 任务 4：波数改为 5 波。
+// 目前 maxWave 由 B 的 game.js 硬编码为 10（MAX_WAVE），data/waves.json 也写满 10 波。
+// C 不越权改 B/A 的文件，所以在 initCardSystem 里做运行时校正（见下方）。
+// —— 需要 B/A 正式修改的部分（写在这里便于交接）：——
+//   * A / game.js：把 MAX_WAVE = 10 改成 5。
+//   * B / data/waves.json：删掉第 6～10 波，只保留前 5 波并重排难度。
+const TARGET_MAX_WAVE = 5;
+
+// 任务 C：开局锁定、需花金币解锁的高阶卡（ctr2333 设计里曾被撤下的那批）。
+// 开局直接可用的基础卡：箭塔(arrow-tower)、炮塔(cannon-tower)、
+// 不稳定能量豆(volatile-bean)、修复塔(repair-tower)。
+// 下面 7 张默认锁住，花金币（data/cards.json 里的 unlockCost）解锁后才能进牌堆。
+const LOCKED_CARD_IDS = new Set([
+  'machinegun',      // 机枪
+  'artillery',       // 火炮
+  'flamethrower',    // 喷火器
+  'ice-laser',       // 冰冻激光塔
+  'energy-bean',     // 能量豆
+  'doom-laser',      // 毁灭激光
+  'heavy-machinegun' // 重机枪
+]);
+
+/** 卡牌是否可进入牌堆（基础卡永远可用，高阶卡需已解锁）。 */
+function isAvailable(card, unlocked) {
+  if (!card) return false;
+  if (!LOCKED_CARD_IDS.has(card.id)) return true;
+  return !!(unlocked && unlocked.has(card.id));
+}
+
+/** 「提高费用等级」所需金币：首次 4 金，之后每次 +2（4 / 6 / 8 / …）。 */
+function energyUpgradeCost(state) {
+  const lv = Number(state && state.energyLevel) || 0;
+  return 4 + lv * 2;
+}
 
 /** Fisher-Yates 洗牌，返回新数组（不修改原数组）。 */
 function shuffle(list) {
@@ -30,14 +65,24 @@ function shuffle(list) {
 }
 
 export function initCardSystem(game) {
-  void game; // 契约保留 game 参数；费用与牌堆状态放在 cards 上
-  return {
+  // 任务 4：波数改为 5 波（运行时校正）。正式做法见文件顶部注释（A/B 改 game.js / waves.json）。
+  if (game && typeof game.maxWave === 'number') game.maxWave = TARGET_MAX_WAVE;
+
+  const state = {
     hand: [],
-    drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty')),
+    // 任务 C：抽牌堆只放「当前已解锁」的卡，高阶卡未解锁前不会进手牌。
+    drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c, null))),
     discardPile: [],
     energy: 3,
-    maxEnergy: 3
+    maxEnergy: 3,
+    // 任务 C：已解锁高阶卡的 id 集合。
+    unlocked: new Set(),
+    // 任务 5：「提高等级」＝提高费用上限（maxEnergy），每级消耗递增金币。
+    energyLevel: 0
   };
+  bindShopState(state, game);
+  ensureShop();
+  return state;
 }
 
 /**
@@ -145,6 +190,182 @@ export function playCard(state, handIndex, game, target) {
 export function discardCard(state, handIndex) {
   const card = state.hand.splice(handIndex, 1)[0];
   if (card) state.discardPile.push(card);
+}
+
+/* ------------------------------ 解锁 / 提高等级（任务 5 + C） ------------------------------ */
+
+/**
+ * 花金币解锁一张高阶卡（任务 C）。
+ * @param state 卡牌系统状态（含 unlocked 集合）
+ * @param game  B 的 GameState（gold 从这里扣）
+ * @param {string} cardId 卡牌 id
+ * @returns {boolean} 是否解锁成功
+ */
+export function unlockCard(state, game, cardId) {
+  if (!state || !state.unlocked) return false;
+  const card = CARD_DEFS.find((c) => c && c.id === cardId);
+  if (!card) return false;
+  if (!LOCKED_CARD_IDS.has(cardId)) return false; // 只有高阶卡需要解锁
+  if (state.unlocked.has(cardId)) return false;   // 已解锁
+  const cost = Number(card.unlockCost) || 0;
+  if ((Number(game && game.gold) || 0) < cost) return false;
+  game.gold -= cost;
+  state.unlocked.add(cardId);
+  // 解锁后立刻把这张卡洗进抽牌堆，本局即可抽到。
+  state.drawPile.push(card);
+  state.drawPile = shuffle(state.drawPile);
+  return true;
+}
+
+/**
+ * 花金币「提高等级」：把费用上限 maxEnergy +1，并立即补满费用（任务 5）。
+ * 价格随 energyLevel 递增（见 energyUpgradeCost）。
+ * @returns {boolean} 是否升级成功
+ */
+export function upgradeEnergy(state, game) {
+  if (!state) return false;
+  const cost = energyUpgradeCost(state);
+  if ((Number(game && game.gold) || 0) < cost) return false;
+  game.gold -= cost;
+  state.energyLevel = (Number(state.energyLevel) || 0) + 1;
+  state.maxEnergy = (Number(state.maxEnergy) || 3) + 1;
+  state.energy = state.maxEnergy; // 立即补满到新上限，让玩家马上受益
+  return true;
+}
+
+/* ------------------------------ 金币商店（运行时 DOM，浏览器专用） ------------------------------ */
+
+// 说明：任务 5 里「左上角分数＝金币」画在 Canvas 上（render.js 画的），无法直接绑定点击。
+// C 不改 render.js / index.html / style.css，故这里用运行时 DOM（lw- 前缀）在 HUD 里
+// 动态挂一个「金币商店」按钮 + 面板；金币数字通过 main.js 每帧派发的
+// lastwall:hudchange 事件（detail.gold）实时同步，不碰其它文件。
+let boundCards = null; // 当前这局的 cards 状态（reset 时由 initCardSystem 重绑）
+let boundGame = null;  // 当前这局的 game 状态
+let shop = null;       // { btn, panel }
+let shopOpen = false;
+
+function bindShopState(cards, game) {
+  boundCards = cards;
+  boundGame = game;
+}
+
+function ensureShop() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return null; // Node 测试环境
+  if (shop && shop.panel && shop.panel.isConnected) return shop;
+  const app = document.querySelector('#app');
+  if (!app) return null;
+
+  // 一次性注入样式（不改 style.css）
+  if (!document.querySelector('style[data-lw-shop]')) {
+    const style = document.createElement('style');
+    style.setAttribute('data-lw-shop', '1');
+    style.textContent = [
+      '.lw-shop-toggle{margin-left:4px;padding:4px 10px;border:1px solid rgba(214,178,106,.5);',
+      'border-radius:6px;background:rgba(214,178,106,.12);color:#eed294;font:600 13px "Microsoft YaHei",system-ui,sans-serif;cursor:pointer;}',
+      '.lw-shop-toggle:hover{background:rgba(214,178,106,.24);}',
+      '.lw-shop-panel{position:fixed;top:56px;right:12px;width:248px;max-height:80vh;overflow:auto;',
+      'background:rgba(15,13,24,.97);border:1px solid rgba(214,178,106,.4);border-radius:10px;',
+      'padding:10px;display:none;z-index:70;color:#e8e6f0;font:13px "Microsoft YaHei",system-ui,sans-serif;',
+      'box-shadow:0 10px 34px rgba(0,0,0,.55);}',
+      '.lw-shop-panel.is-open{display:block;}',
+      '.lw-shop-head{font-weight:700;color:#eed294;margin-bottom:8px;}',
+      '.lw-shop-section{margin:8px 0 4px;color:#9a97ad;font-size:12px;}',
+      '.lw-shop-item{display:flex;align-items:center;justify-content:space-between;width:100%;',
+      'text-align:left;background:rgba(214,178,106,.08);border:1px solid rgba(214,178,106,.25);',
+      'color:#e8e6f0;border-radius:6px;padding:6px 8px;margin:4px 0;cursor:pointer;font:inherit;}',
+      '.lw-shop-item.is-locked{opacity:.5;cursor:not-allowed;}',
+      '.lw-shop-item.is-unlocked{opacity:.4;cursor:default;pointer-events:none;}',
+      '.lw-shop-item .lw-shop-buy{flex:0 0 auto;margin-left:8px;padding:2px 8px;border-radius:5px;',
+      'background:rgba(214,178,106,.2);color:#eed294;border:1px solid rgba(214,178,106,.5);cursor:pointer;}',
+      '.lw-shop-item .lw-shop-buy:disabled{opacity:.5;cursor:not-allowed;}'
+    ].join('');
+    document.head.appendChild(style);
+  }
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'lw-shop-toggle';
+  btn.textContent = '金币商店';
+  btn.title = '花费金币解锁高阶卡牌 / 提高费用等级';
+
+  const panel = document.createElement('div');
+  panel.className = 'lw-shop-panel';
+  panel.setAttribute('aria-hidden', 'true');
+
+  const hud = document.querySelector('#hud');
+  const pauseBtn = document.querySelector('#toggle-pause');
+  if (hud && pauseBtn) pauseBtn.insertAdjacentElement('afterend', btn);
+  else if (hud) hud.appendChild(btn);
+  else app.appendChild(btn);
+  app.appendChild(panel);
+
+  btn.addEventListener('click', () => {
+    shopOpen = !shopOpen;
+    refreshShop();
+  });
+
+  panel.addEventListener('click', (event) => {
+    const unlock = event.target.closest('[data-unlock]');
+    const energy = event.target.closest('[data-energy]');
+    if (unlock) {
+      unlockCard(boundCards, boundGame, unlock.getAttribute('data-unlock'));
+      refreshShop();
+    } else if (energy) {
+      upgradeEnergy(boundCards, boundGame);
+      refreshShop();
+    }
+  });
+
+  window.addEventListener('lastwall:hudchange', refreshShop);
+  window.addEventListener('lastwall:reset', () => {
+    shopOpen = false;
+    refreshShop();
+  });
+
+  shop = { btn, panel };
+  return shop;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+function refreshShop() {
+  const s = ensureShop();
+  if (!s) return;
+  const cards = boundCards;
+  const gold = Number(boundGame && boundGame.gold) || 0;
+  s.btn.classList.toggle('is-afford', gold > 0);
+  s.panel.classList.toggle('is-open', shopOpen);
+  s.panel.setAttribute('aria-hidden', shopOpen ? 'false' : 'true');
+  if (!shopOpen) return;
+
+  let html = `<div class="lw-shop-head">金币 ${gold}</div>`;
+
+  html += '<div class="lw-shop-section">解锁高阶卡牌</div>';
+  for (const c of CARD_DEFS) {
+    if (!c || !LOCKED_CARD_IDS.has(c.id)) continue;
+    const unlocked = cards && cards.unlocked && cards.unlocked.has(c.id);
+    const cost = Number(c.unlockCost) || 0;
+    if (unlocked) {
+      html += `<div class="lw-shop-item is-unlocked"><span>${esc(c.name)}</span><span>已解锁</span></div>`;
+    } else {
+      const afford = gold >= cost;
+      html += `<div class="lw-shop-item${afford ? '' : ' is-locked'}"><span>${esc(c.name)}</span>` +
+        `<button type="button" class="lw-shop-buy" data-unlock="${esc(c.id)}"${afford ? '' : ' disabled'}>${cost} 金</button></div>`;
+    }
+  }
+
+  html += '<div class="lw-shop-section">提高费用等级</div>';
+  const lv = Number(cards && cards.energyLevel) || 0;
+  const cost = energyUpgradeCost(cards);
+  const afford = gold >= cost;
+  html += `<div class="lw-shop-item"><span>费用上限 Lv.${lv} → ${lv + 1}</span>` +
+    `<button type="button" class="lw-shop-buy" data-energy="1"${afford ? '' : ' disabled'}>${cost} 金</button></div>`;
+
+  s.panel.innerHTML = html;
 }
 
 export { CARD_DEFS, HAND_SIZE };
