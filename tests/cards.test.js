@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, updateGame, startWave, placeTower, applyEffect } from '../src/game.js';
-import { initCardSystem, drawCard, playCard, discardCard, refreshHand, CARD_DEFS } from '../src/cards.js';
+import { initCardSystem, drawCard, playCard, discardCard, refreshHand, unlockCard, CARD_DEFS } from '../src/cards.js';
 import cardsData from '../data/cards.json' with { type: 'json' };
 import towersData from '../data/towers.json' with { type: 'json' };
 import wavesData from '../data/waves.json' with { type: 'json' };
@@ -114,19 +114,32 @@ test('原设计的新塔（机枪/喷火器/毁灭激光/重机枪）都能按�
 
 /* ---------------- 效果牌：能量豆 dpsBuff ---------------- */
 
-test('all cards are unlocked from the start (no gold purchase needed)', () => {
+test('高级卡默认锁住，花金币解锁后才进牌堆；解锁不影响 6 座塔位上限', () => {
   const game = createGame();
   const state = initCardSystem(game);
-  const allIds = CARD_DEFS.filter((c) => c && c.id).map((c) => c.id);
-  assert.equal(state.unlocked.size, allIds.length, '所有卡牌都应在 unlocked 集合里');
-  for (const id of ['machinegun', 'artillery', 'flamethrower', 'ice-laser',
-    'energy-bean', 'doom-laser', 'heavy-machinegun']) {
-    assert.ok(state.unlocked.has(id), `${id} 应默认解锁`);
+  const lockedIds = ['machinegun', 'artillery', 'flamethrower', 'ice-laser',
+    'energy-bean', 'doom-laser', 'heavy-machinegun'];
+  for (const id of lockedIds) {
+    assert.ok(!state.unlocked.has(id), `${id} 开局应处于锁定状态`);
   }
-  // 抽牌堆里包含全部卡（11 张），不再因为未解锁被过滤
-  assert.equal(state.drawPile.length, CARD_DEFS.length, '抽牌堆应包含全部卡牌');
-  // 建塔数量由 game.js 的 6 座上限控制，与解锁无关
-  assert.equal(placeTower(game, '10', 400, 170), true, '毁灭激光这类高阶塔开局即可建造');
+  // 抽牌堆只含基础卡（11 张里去掉 7 张高级卡 = 4 张）
+  assert.equal(state.drawPile.length, CARD_DEFS.length - lockedIds.length, '未解锁的高级卡不进抽牌堆');
+  for (const c of state.drawPile) {
+    assert.ok(!lockedIds.includes(c.id), `抽牌堆里不该出现未解锁的 ${c.id}`);
+  }
+
+  // 金币不足时解锁失败
+  game.gold = 0;
+  assert.equal(unlockCard(state, game, 'artillery'), false, '金币不足不能解锁');
+  assert.ok(!state.unlocked.has('artillery'));
+
+  // 金币足够时扣费解锁，并立刻进入抽牌堆
+  game.gold = 100;
+  const before = game.gold;
+  assert.equal(unlockCard(state, game, 'artillery'), true, '金币足够应解锁成功');
+  assert.equal(game.gold, before - Number(cardById('artillery').unlockCost));
+  assert.ok(state.unlocked.has('artillery'));
+  assert.ok(state.drawPile.some((c) => c.id === 'artillery'), '解锁后立刻进入抽牌堆');
 });
 
 test('能量豆给最近的塔挂 2 倍火力 buff，到期恢复', () => {

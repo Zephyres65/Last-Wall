@@ -98,7 +98,7 @@
 3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
 4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
 5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
-6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219p` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219q` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 2.1 精英怪远程攻击 + 塔血量 5（2026-12-19）
 
@@ -125,7 +125,7 @@
 ## 2.4 塔上限 6 座 + 全部卡牌默认解锁（2026-12-19）
 
 - **塔数量上限 6**：`game.js` 新增 `MAX_TOWERS = 6`，`placeTower` 开头检查，已有 6 座时直接返回 false；塔被精英怪打掉后会腾出名额。**塔间距 `TOWER_GAP = 34` 保持不变**（`render.js` 的 `BUILD_TOWER_GAP` 同步 34）。
-- **全部卡牌默认解锁**：`cards.js` 的 `LOCKED_CARD_IDS` 清空，`initCardSystem` 的 `unlocked` 直接包含全部 11 张卡，抽牌堆也放入全部卡；不再需要花金币解锁（`unlockCard` 保留为空实现以兼容旧调用）。
+- **高级卡牌仍需解锁**：`cards.js` 保留 `LOCKED_CARD_IDS`（机枪/火炮/喷火器/冰冻激光塔/能量豆/毁灭激光/重机枪 共 7 张），开局只在抽牌堆放入 4 张基础卡；在金币商店花 `unlockCost` 解锁后立刻洗进牌堆。**解锁只影响能否抽到卡，不放宽塔位上限**。
 - **HUD 提示**：canvas 左上角金币徽章旁新增「塔 x/6」，满 6 座变红；拖拽建塔已达上限时预览变红并提示「塔已达上限 6 座」。金币商店面板改为显示「全部卡牌已解锁 / 场上塔数量 x/6」，仍保留花金币提高费用上限。
 - 缓存版本 o → p。
 

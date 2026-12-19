@@ -27,14 +27,26 @@ const HAND_SIZE = 4;
 //   * B / data/waves.json：删掉第 6～10 波，只保留前 5 波并重排难度。
 const TARGET_MAX_WAVE = 5;
 
-// 2.4 起：所有卡牌开局即为解锁状态，玩家可以自由使用任意塔卡（不再需要花金币解锁）。
-// 场上塔的建造数量由 game.js 的 MAX_TOWERS = 6 限制。
-const LOCKED_CARD_IDS = new Set();
+// 高级卡牌需要用金币解锁（ctr2333 设计）。开局直接可用的是基础卡：
+// 箭塔(arrow-tower)、炮塔(cannon-tower)、不稳定能量豆(volatile-bean)、修复塔(repair-tower)。
+// 下面 7 张默认锁住，在「金币商店」里花 data/cards.json 的 unlockCost 解锁后才进入牌堆。
+// 注意：这里只控制「卡牌能不能抽到」，塔的建造位置/数量上限另由 game.js 的 MAX_TOWERS = 6 控制，
+// 解锁卡牌不会放宽塔位上限。
+const LOCKED_CARD_IDS = new Set([
+  'machinegun',      // 机枪
+  'artillery',       // 火炮
+  'flamethrower',    // 喷火器
+  'ice-laser',       // 冰冻激光塔
+  'energy-bean',     // 能量豆
+  'doom-laser',      // 毁灭激光
+  'heavy-machinegun' // 重机枪
+]);
 
-/** 卡牌是否可进入牌堆（2.4 起全部可用）。 */
-function isAvailable(card) {
+/** 卡牌是否可进入牌堆（基础卡永远可用，高级卡需已解锁）。 */
+function isAvailable(card, unlocked) {
   if (!card) return false;
-  return true;
+  if (!LOCKED_CARD_IDS.has(card.id)) return true;
+  return !!(unlocked && unlocked.has(card.id));
 }
 
 /** 「提高费用等级」所需金币：首次 4 金，之后每次 +2（4 / 6 / 8 / …）。 */
@@ -59,14 +71,14 @@ export function initCardSystem(game) {
 
   const state = {
     hand: [],
-    // 2.4 起所有卡牌都可用，抽牌堆包含全部卡（塔卡受 game.js 的 MAX_TOWERS=6 限制）。
-    drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c))),
+    // 抽牌堆只放「已解锁」的卡：高级卡未解锁前不会进手牌。
+    drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c, null))),
     discardPile: [],
     // A1：固定费用上限从 3 提到 4。
     energy: 4,
     maxEnergy: 4,
-    // 2.4 起全部卡牌默认解锁（保留集合以兼容既有查询）。
-    unlocked: new Set(CARD_DEFS.filter((c) => c && c.id).map((c) => c.id)),
+    // 已解锁高级卡的 id 集合（开局为空，需在金币商店解锁）。
+    unlocked: new Set(),
     // 任务 5：「提高等级」＝提高费用上限（maxEnergy），每级消耗递增金币。
     energyLevel: 0
   };
@@ -185,12 +197,27 @@ export function discardCard(state, handIndex) {
 /* ------------------------------ 解锁 / 提高等级（任务 5 + C） ------------------------------ */
 
 /**
- * 兼容旧接口：2.4 起所有卡牌默认解锁，这里恒返回 false（没有需要解锁的卡）。
- * @returns {boolean} 是否解锁成功（恒为 false）
+ * 花金币解锁一张高级卡。
+ * 注意：这只影响「能否抽到这张卡」，不会放宽 game.js 的 6 座塔位上限。
+ * @param state 卡牌系统状态（含 unlocked 集合）
+ * @param game  B 的 GameState（gold 从这里扣）
+ * @param {string} cardId 卡牌 id
+ * @returns {boolean} 是否解锁成功
  */
 export function unlockCard(state, game, cardId) {
-  void state; void game; void cardId;
-  return false;
+  if (!state || !state.unlocked) return false;
+  const card = CARD_DEFS.find((c) => c && c.id === cardId);
+  if (!card) return false;
+  if (!LOCKED_CARD_IDS.has(cardId)) return false; // 只有高级卡需要解锁
+  if (state.unlocked.has(cardId)) return false;   // 已解锁
+  const cost = Number(card.unlockCost) || 0;
+  if ((Number(game && game.gold) || 0) < cost) return false;
+  game.gold -= cost;
+  state.unlocked.add(cardId);
+  // 解锁后立刻把这张卡洗进抽牌堆，本局即可抽到。
+  state.drawPile.push(card);
+  state.drawPile = shuffle(state.drawPile);
+  return true;
 }
 
 /**
@@ -320,9 +347,21 @@ function refreshShop() {
 
   let html = `<div class="lw-shop-head">金币 ${gold}</div>`;
 
-  // 2.4 起所有卡牌默认解锁，这里只做提示；建造数量由场上 6 座塔的上限控制。
-  html += '<div class="lw-shop-section">卡牌</div>';
-  html += `<div class="lw-shop-item is-unlocked"><span>全部卡牌已解锁</span><span>${CARD_DEFS.length} 张</span></div>`;
+  // 高级卡牌仍需要用金币解锁；塔位上限（6 座）与解锁无关，这里只做提示。
+  html += '<div class="lw-shop-section">解锁高级卡牌</div>';
+  for (const c of CARD_DEFS) {
+    if (!c || !LOCKED_CARD_IDS.has(c.id)) continue;
+    const unlocked = cards && cards.unlocked && cards.unlocked.has(c.id);
+    const unlockCost = Number(c.unlockCost) || 0;
+    if (unlocked) {
+      html += `<div class="lw-shop-item is-unlocked"><span>${esc(c.name)}</span><span>已解锁</span></div>`;
+    } else {
+      const canBuy = gold >= unlockCost;
+      html += `<div class="lw-shop-item${canBuy ? '' : ' is-locked'}"><span>${esc(c.name)}</span>` +
+        `<button type="button" class="lw-shop-buy" data-unlock="${esc(c.id)}"${canBuy ? '' : ' disabled'}>${unlockCost} 金</button></div>`;
+    }
+  }
+
   const towerCount = Array.isArray(boundGame?.towers) ? boundGame.towers.length : 0;
   html += `<div class="lw-shop-item is-unlocked"><span>场上塔数量</span><span>${towerCount} / 6</span></div>`;
 
