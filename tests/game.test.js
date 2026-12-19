@@ -294,22 +294,24 @@ const eliteTemplate = {
   elite: true, attackDamage: 1, attackCooldown: 0
 };
 
-test('elites are independent enemies: wave 1 has none, wave 2 has 1, and every wave afterwards +1 (wave - 1)', () => {
+test('elites are independent and capped at 3: wave1 none, wave2 1 archer, wave3 archer+firebomber, wave4+ 2 archers + 1 firebomber', () => {
   for (let w = 1; w <= 10; w += 1) {
     const game = createGame();
     game.wave = w - 1;
     startWave(game);
     const all = [...game.enemies, ...game.spawnQueue];
     const expectedTotal = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
-    const expectedElites = Math.max(0, w - 1);
+    const expectedElites = Math.min(3, Math.max(0, w - 1));
     const elites = all.filter((e) => String(e.configId || '').startsWith('elite-'));
     const baseEnemies = all.filter((e) => !String(e.configId || '').startsWith('elite-'));
     assert.equal(all.length, expectedTotal + expectedElites, `第 ${w} 波总怪数 = 基础怪 + ${expectedElites} 只独立精英`);
     assert.equal(baseEnemies.length, expectedTotal, '基础怪数量保持不变');
     assert.ok(baseEnemies.every((e) => !e.elite), '基础怪不会被改造成精英');
     assert.equal(elites.length, expectedElites, `第 ${w} 波应有 ${expectedElites} 只精英`);
-    assert.equal(elites.filter((e) => e.configId === 'elite-archer').length, Math.ceil(expectedElites / 2));
-    assert.equal(elites.filter((e) => e.configId === 'elite-firebomber').length, Math.floor(expectedElites / 2));
+    const expectedArchers = expectedElites === 0 ? 0 : expectedElites === 3 ? 2 : 1;
+    const expectedFirebombers = expectedElites >= 2 ? 1 : 0;
+    assert.equal(elites.filter((e) => e.configId === 'elite-archer').length, expectedArchers);
+    assert.equal(elites.filter((e) => e.configId === 'elite-firebomber').length, expectedFirebombers);
     assert.ok(elites.every((e) => enemyConfig(e.configId)?.elite === true), '精英是 data/enemies.json 中独立的配置');
     for (const e of game.enemies.filter((x) => x.elite)) {
       assert.ok(e.attackRange > 0);

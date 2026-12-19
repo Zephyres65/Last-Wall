@@ -229,13 +229,13 @@ export function startWave(game) {
   }
   queue.sort((a, b) => a.at - b.at);
 
-  // 2.1 独立精英怪（不是从基础怪里挑）：本波额外加入「波数 - 1」只独立精英，
-  // 第 1 波 0 只，第 2 波 1 只、第 3 波 2 只……每波 +1；弓手/火术士交替，配置在 data/enemies.json。
-  const eliteTotal = Math.max(0, Math.floor(Number(game.wave) || 1) - 1);
+  // 2.1 独立精英怪（不是从基础怪里挑）：数量上限 3 只。
+  // 第 1 波 0；第 2 波 1 弓；第 3 波 1 弓 + 1 火；第 4 波起 2 弓 + 1 火（封顶 3）。
+  const eliteTotal = Math.min(3, Math.max(0, Math.floor(Number(game.wave) || 1) - 1));
   for (let i = 0; i < eliteTotal; i += 1) {
     queue.push({
       at: game.elapsed + 0.6 + i * 1.25,
-      configId: i % 2 === 0 ? 'elite-archer' : 'elite-firebomber'
+      configId: i === 1 ? 'elite-firebomber' : 'elite-archer'
     });
   }
   queue.sort((a, b) => a.at - b.at);
