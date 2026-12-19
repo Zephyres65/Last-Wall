@@ -31,7 +31,7 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261219r' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261219s' with { type: 'json' };
 import levelsData from '../data/levels.json?v=20261219p' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
@@ -72,6 +72,10 @@ const TOWER_GAP = 34;        // 塔与塔中心距必须 ≥ 34px
 const EDGE_MARGIN = 18;      // 塔中心不能贴边
 // 场上塔的数量上限（2.4 新增）：同时最多 6 座，被摧毁/卖掉后才腾出名额。
 const MAX_TOWERS = 6;
+
+// 精英怪出现的波次（2.5）：只在第 2、4、5 波出现；其它波改为额外 +3 个小怪。
+const ELITE_WAVES = new Set([2, 4, 5]);
+const EXTRA_MINIONS_ON_NON_ELITE_WAVE = 3;
 
 // 特殊效果参数
 const HASTE_FACTOR = 1.5;      // 全体加速：攻速 ×1.5
@@ -282,14 +286,22 @@ export function startWave(game) {
   }
   queue.sort((a, b) => a.at - b.at);
 
-  // 2.1 独立精英怪（不是从基础怪里挑）：数量上限 3 只。
-  // 第 1 波 0；第 2 波 1 弓；第 3 波 1 弓 + 1 火；第 4 波起 2 弓 + 1 火（封顶 3）。
-  const eliteTotal = Math.min(3, Math.max(0, Math.floor(Number(game.wave) || 1) - 1));
-  for (let i = 0; i < eliteTotal; i += 1) {
-    queue.push({
-      at: game.elapsed + 0.6 + i * 1.25,
-      configId: i === 1 ? 'elite-firebomber' : 'elite-archer'
-    });
+  // 2.5 精英怪只在第 2、4、5 波出现（数量上限 3 只）；其它波改为额外 +3 个小怪，但第 1 波保持原样。
+  // 精英波：第 2 波 1 弓；第 4 波 2 弓 + 1 火；第 5 波 2 弓 + 1 火（封顶 3）。
+  const waveNo = Math.max(1, Math.floor(Number(game.wave) || 1));
+  const eliteTotal = ELITE_WAVES.has(waveNo) ? Math.min(3, Math.max(1, waveNo - 1)) : 0;
+  if (eliteTotal > 0) {
+    for (let i = 0; i < eliteTotal; i += 1) {
+      queue.push({
+        at: game.elapsed + 0.6 + i * 1.25,
+        configId: i === 1 ? 'elite-firebomber' : 'elite-archer'
+      });
+    }
+  } else if (waveNo > 1) {
+    // 非精英波（第 1 波除外）：补 3 个小兵，保持该波压力。
+    for (let i = 0; i < EXTRA_MINIONS_ON_NON_ELITE_WAVE; i += 1) {
+      queue.push({ at: game.elapsed + 0.4 + i * 0.55, configId: 'grunt' });
+    }
   }
   queue.sort((a, b) => a.at - b.at);
   game.spawnQueue = queue;

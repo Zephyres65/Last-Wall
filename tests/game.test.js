@@ -297,18 +297,22 @@ const eliteTemplate = {
   elite: true, attackDamage: 1, attackCooldown: 0
 };
 
-test('elites are independent and capped at 3: wave1 none, wave2 1 archer, wave3 archer+firebomber, wave4+ 2 archers + 1 firebomber', () => {
+test('elites only spawn on waves 2/4/5 (capped at 3); other waves add 3 minions except wave 1', () => {
+  const ELITE_WAVES = new Set([2, 4, 5]);
   for (let w = 1; w <= 10; w += 1) {
     const game = createGame();
     game.wave = w - 1;
     startWave(game);
     const all = [...game.enemies, ...game.spawnQueue];
     const expectedTotal = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
-    const expectedElites = Math.min(3, Math.max(0, w - 1));
+    const expectedElites = ELITE_WAVES.has(w) ? Math.min(3, Math.max(1, w - 1)) : 0;
+    // 非精英波：第 1 波保持原样，其余波额外 +3 小兵
+    const expectedMinions = ELITE_WAVES.has(w) || w === 1 ? 0 : 3;
     const elites = all.filter((e) => String(e.configId || '').startsWith('elite-'));
     const baseEnemies = all.filter((e) => !String(e.configId || '').startsWith('elite-'));
-    assert.equal(all.length, expectedTotal + expectedElites, `第 ${w} 波总怪数 = 基础怪 + ${expectedElites} 只独立精英`);
-    assert.equal(baseEnemies.length, expectedTotal, '基础怪数量保持不变');
+    assert.equal(all.length, expectedTotal + expectedElites + expectedMinions,
+      `第 ${w} 波总怪数 = 基础怪 + ${expectedElites} 精英 + ${expectedMinions} 增补小怪`);
+    assert.equal(baseEnemies.length, expectedTotal + expectedMinions, '基础怪数量 = 配置数量 + 增补');
     assert.ok(baseEnemies.every((e) => !e.elite), '基础怪不会被改造成精英');
     assert.equal(elites.length, expectedElites, `第 ${w} 波应有 ${expectedElites} 只精英`);
     const expectedArchers = expectedElites === 0 ? 0 : expectedElites === 3 ? 2 : 1;
