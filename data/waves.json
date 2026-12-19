@@ -1,12 +1,12 @@
 [
-  { "wave": 1, "enemies": [{ "id": "grunt", "count": 5, "interval": 1.0 }] },
-  { "wave": 2, "enemies": [{ "id": "grunt", "count": 6, "interval": 0.9 }, { "id": "runner", "count": 2, "interval": 1.5 }] },
-  { "wave": 3, "enemies": [{ "id": "grunt", "count": 8, "interval": 0.8 }, { "id": "runner", "count": 3, "interval": 1.2 }] },
-  { "wave": 4, "enemies": [{ "id": "grunt", "count": 6, "interval": 0.8 }, { "id": "runner", "count": 6, "interval": 1.0 }] },
-  { "wave": 5, "enemies": [{ "id": "grunt", "count": 10, "interval": 0.7 }, { "id": "runner", "count": 5, "interval": 1.0 }] },
-  { "wave": 6, "enemies": [{ "id": "grunt", "count": 8, "interval": 0.7 }, { "id": "runner", "count": 8, "interval": 0.9 }, { "id": "brute", "count": 1, "interval": 2.0 }] },
-  { "wave": 7, "enemies": [{ "id": "runner", "count": 10, "interval": 0.8 }, { "id": "brute", "count": 3, "interval": 2.0 }] },
-  { "wave": 8, "enemies": [{ "id": "grunt", "count": 12, "interval": 0.6 }, { "id": "brute", "count": 4, "interval": 1.8 }] },
-  { "wave": 9, "enemies": [{ "id": "runner", "count": 12, "interval": 0.7 }, { "id": "brute", "count": 5, "interval": 1.6 }] },
-  { "wave": 10, "enemies": [{ "id": "grunt", "count": 10, "interval": 0.6 }, { "id": "runner", "count": 10, "interval": 0.7 }, { "id": "brute", "count": 6, "interval": 1.5 }] }
+  { "wave": 1, "enemies": [{ "id": "grunt", "count": 4, "interval": 1.0 }] },
+  { "wave": 2, "enemies": [{ "id": "grunt", "count": 5, "interval": 0.9 }, { "id": "runner", "count": 2, "interval": 1.5 }] },
+  { "wave": 3, "enemies": [{ "id": "grunt", "count": 7, "interval": 0.8 }, { "id": "runner", "count": 3, "interval": 1.2 }] },
+  { "wave": 4, "enemies": [{ "id": "grunt", "count": 5, "interval": 0.8 }, { "id": "runner", "count": 6, "interval": 1.0 }] },
+  { "wave": 5, "enemies": [{ "id": "grunt", "count": 9, "interval": 0.7 }, { "id": "runner", "count": 5, "interval": 1.0 }] },
+  { "wave": 6, "enemies": [{ "id": "grunt", "count": 7, "interval": 0.7 }, { "id": "runner", "count": 8, "interval": 0.9 }, { "id": "brute", "count": 1, "interval": 2.0 }] },
+  { "wave": 7, "enemies": [{ "id": "runner", "count": 9, "interval": 0.8 }, { "id": "brute", "count": 3, "interval": 2.0 }] },
+  { "wave": 8, "enemies": [{ "id": "grunt", "count": 11, "interval": 0.6 }, { "id": "brute", "count": 4, "interval": 1.8 }] },
+  { "wave": 9, "enemies": [{ "id": "runner", "count": 11, "interval": 0.7 }, { "id": "brute", "count": 5, "interval": 1.6 }] },
+  { "wave": 10, "enemies": [{ "id": "grunt", "count": 9, "interval": 0.6 }, { "id": "runner", "count": 10, "interval": 0.7 }, { "id": "brute", "count": 6, "interval": 1.5 }] }
 ]

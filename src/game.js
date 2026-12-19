@@ -31,7 +31,7 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261219m' with { type: 'json' };
 
 /* ------------------------------ 常量 / 数值 ------------------------------ */
 

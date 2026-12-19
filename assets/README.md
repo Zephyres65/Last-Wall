@@ -98,7 +98,7 @@
 3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
 4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
 5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
-6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219l` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219m` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 2.1 精英怪远程攻击 + 塔血量 5（2026-12-19）
 
@@ -115,6 +115,12 @@
 - **重机枪（id 11）**：保持 full 旋转 + `spreadArcDeg=60`，一次 8 发弹幕在 60° 扇面内散布（既有逻辑）；没有攻击扇形限制，360° 都能转向目标。
 - **范围指示**（`drawTowerRange`，悬停/选中时）：普通塔仍然圆形；机枪画当前 120° 扇形 + 240° 扫射外轮廓；喷火器画 60° 扇形；重机枪画 360° 圆形射程 + 当前 60° 弹幕扇面高亮。解决了“说明写扇形、实际/显示是圆”的不一致。
 - **怪物一次只打一只塔**：`findEliteTarget` 每次只返回一个最近目标（塔或城墙），箭矢/火球命中只扣一只塔的血，**不做塔的溅射**；有回归测试保证范围内第二只塔不掉血。
+
+## 2.3 波次基础怪数量 -1（2026-12-19）
+
+- `data/waves.json` 每波第一个敌人组的 `count` 各减 1：第 1 波 4 只小兵、第 2 波 5 小兵 + 2 疾行者、第 3 波 7 小兵 + 3 疾行者……第 10 波 9 小兵 + 10 疾行者 + 6 重甲兵（基础怪总数 4/7/10/11/14/16/12/15/16/25）。
+- 独立精英数量不变，仍为 `波数 - 1`（第 1 波 0 只，第 2 波 1 只……第 10 波 9 只）；总怪数 = 基础怪 + 精英。
+- `game.js` 的 `waves.json` import 加 `?v=20261219m` 防止浏览器缓存旧波次配置；缓存版本 l → m。
 
 ## 图标
 
