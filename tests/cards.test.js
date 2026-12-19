@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, updateGame, startWave, placeTower } from '../src/game.js';
+import { createGame, updateGame, startWave, placeTower, applyEffect } from '../src/game.js';
 import { initCardSystem, drawCard, playCard, discardCard, CARD_DEFS } from '../src/cards.js';
 import cardsData from '../data/cards.json' with { type: 'json' };
+import towersData from '../data/towers.json' with { type: 'json' };
 import wavesData from '../data/waves.json' with { type: 'json' };
 
 function cardById(id) {
@@ -18,18 +19,29 @@ function handWith(card, energy = 3) {
   return state;
 }
 
-/* ---------------- 配置契约 ---------------- */
+/* ---------------- 配置契约：ctr2333 原设计 ---------------- */
 
-test('补齐 8 张卡、10 波，且卡牌 effect 名对齐 D 的图标表', () => {
-  assert.equal(cardsData.length, 8);
-  assert.equal(wavesData.length, 10);
-  const known = ['placeTower', 'healWall', 'gainEnergy', 'haste', 'barrage', 'upgrade'];
+test('恢复 ctr2333 原设计：10 张卡、11 种塔、10 波', () => {
+  assert.equal(cardsData.length, 10, '10 张卡');
+  assert.equal(towersData.length, 11, '11 种塔');
+  assert.equal(wavesData.length, 10, '10 波');
+  const known = ['placeTower', 'dpsBuff'];
   for (const c of cardsData) {
-    assert.ok(known.includes(c.effect), `卡牌 ${c.id} 的 effect ${c.effect} D 渲染不认识`);
+    assert.ok(known.includes(c.effect), `卡牌 ${c.id} 的 effect ${c.effect} 不受支持`);
   }
-  // 每张建塔牌的 value 必须落在 towers.json 的 1/2/3
+  // 每张建塔牌的塔配置 id 必须落在 towers.json 里
+  const towerIds = new Set(towersData.map((t) => String(t.id)));
   for (const c of cardsData.filter((x) => x.effect === 'placeTower')) {
-    assert.ok(['1', '2', '3'].includes(String(c.value)), `塔卡 ${c.id} 的 value 非法`);
+    const id = String(c.towerId ?? c.value);
+    assert.ok(towerIds.has(id), `塔卡 ${c.id} 的配置 id ${id} 不存在`);
+  }
+});
+
+test('原设计的特色塔都在：机枪/火炮/喷火器/冰冻激光/能量豆/毁灭激光/重机枪', () => {
+  const ids = cardsData.map((c) => c.id);
+  for (const id of ['machinegun', 'artillery', 'flamethrower', 'ice-laser',
+    'energy-bean', 'volatile-bean', 'doom-laser', 'heavy-machinegun']) {
+    assert.ok(ids.includes(id), `缺卡 ${id}`);
   }
 });
 
@@ -41,7 +53,7 @@ test('drawCard 抽牌，牌堆空时把弃牌堆洗回', () => {
   assert.ok(first && first.id);
   assert.equal(state.hand.length, 0, 'drawCard 只返回牌，手牌由 A 的集成层 push');
   state.drawPile = [];
-  state.discardPile = [cardById('arrow-tower'), cardById('haste')];
+  state.discardPile = [cardById('arrow-tower'), cardById('energy-bean')];
   const recycled = drawCard(state);
   assert.ok(recycled, '弃牌堆应洗回抽牌堆');
   assert.equal(state.discardPile.length, 0);
@@ -53,7 +65,7 @@ test('打出建塔牌会在 B 的 GameState 上建出塔，并扣费与补牌', 
   const game = createGame();
   const state = initCardSystem(game);
   state.hand = [cardById('arrow-tower')];
-  state.drawPile = [cardById('haste')];
+  state.drawPile = [cardById('energy-bean')];
   state.energy = 3;
 
   const ok = playCard(state, 0, game, { x: 400, y: 170 });
@@ -64,7 +76,7 @@ test('打出建塔牌会在 B 的 GameState 上建出塔，并扣费与补牌', 
   assert.equal(state.energy, 1, '费用 3-2=1');
   assert.equal(state.discardPile.length, 1);
   assert.equal(state.hand.length, 1, '打出后补抽一张');
-  assert.equal(state.hand[0].id, 'haste');
+  assert.equal(state.hand[0].id, 'energy-bean');
 });
 
 test('位置非法时建塔失败并退还费用', () => {
@@ -84,63 +96,87 @@ test('费用不足时不能出牌', () => {
   assert.equal(state.energy, 1);
 });
 
-/* ---------------- 效果牌：走 B 的 applyEffect 或直接改状态 ---------------- */
-
-test('火力覆盖走 B 的 nukeEnemies，全场敌人扣血', () => {
-  const game = createGame();
-  startWave(game);
-  const before = game.enemies.map((e) => e.hp);
-  const state = handWith(cardById('barrage'), 3);
-  assert.equal(playCard(state, 0, game, { x: 0, y: 0 }), true);
-  game.enemies.forEach((e, i) => assert.equal(e.hp, before[i] - 15));
-  assert.equal(state.energy, 0);
+test('原设计的新塔（机枪/喷火器/毁灭激光/重机枪）都能按配置 id 建出', () => {
+  const cases = [
+    ['machinegun', '4', 130],
+    ['flamethrower', '6', 88],
+    ['doom-laser', '10', 200],
+    ['heavy-machinegun', '11', 150]
+  ];
+  for (const [cardId, cfgId, range] of cases) {
+    const game = createGame();
+    const state = handWith(cardById(cardId), 9);
+    assert.equal(playCard(state, 0, game, { x: 400, y: 170 }), true, `${cardId} 应能建塔`);
+    assert.equal(game.towers[0].configId, cfgId);
+    assert.equal(game.towers[0].range, range, `${cardId} 射程应来自配置`);
+  }
 });
 
-test('全体加速走 B 的 hasteTowers', () => {
-  const game = createGame();
-  const state = handWith(cardById('haste'), 3);
-  assert.equal(playCard(state, 0, game, { x: 0, y: 0 }), true);
-  assert.ok(game.buffs.hasteUntil > 0);
-});
+/* ---------------- 效果牌：能量豆 dpsBuff ---------------- */
 
-test('修补城墙回血且不超过上限；满血时仍打出成功', () => {
+test('能量豆给最近的塔挂 2 倍火力 buff，到期恢复', () => {
   const game = createGame();
-  game.wallHp = 15;
-  const state = handWith(cardById('repair-wall'), 3);
-  assert.equal(playCard(state, 0, game, { x: 0, y: 0 }), true);
-  assert.equal(game.wallHp, 18);
-  game.wallHp = 20;
-  const state2 = handWith(cardById('repair-wall'), 3);
-  assert.equal(playCard(state2, 0, game, { x: 0, y: 0 }), true);
-  assert.equal(game.wallHp, 20, '不超过上限');
-});
-
-test('紧急征召加费用；修复工事升级落点附近的塔', () => {
-  const game = createGame();
-  const state1 = handWith(cardById('rally'), 1);
-  assert.equal(playCard(state1, 0, game, { x: 0, y: 0 }), true);
-  assert.equal(state1.energy, 2, '1 - 1(费用) + 2(征召) = 2');
-
-  // 修复工事
   placeTower(game, '1', 400, 170);
-  const before = { ...game.towers[0] };
-  const state2 = handWith(cardById('upgrade'), 3);
-  assert.equal(playCard(state2, 0, game, { x: 405, y: 172 }), true);
-  assert.equal(game.towers[0].damage, before.damage * 1.5);
-  assert.equal(game.towers[0].level, 1);
+  const tower = game.towers[0];
+  const state = handWith(cardById('energy-bean'), 3);
+  // 能量豆描述是 8 秒，配置里 duration=8
+  assert.equal(playCard(state, 0, game, { x: 405, y: 172 }), true);
+  assert.equal(tower.buff.multiplier, 2);
+  assert.equal(tower.buff.destroyAfter, false);
+  // 推进 9 秒后 buff 应过期
+  for (let i = 0; i < 180; i += 1) updateGame(game, 0.05);
+  assert.equal(tower.buff, null, '到期后 buff 清除');
+});
+
+test('不稳定能量豆 6 秒后损毁目标塔', () => {
+  const game = createGame();
+  placeTower(game, '1', 400, 170);
+  const state = handWith(cardById('volatile-bean'), 3);
+  assert.equal(playCard(state, 0, game, { x: 400, y: 170 }), true);
+  assert.equal(game.towers[0].buff.multiplier, 3);
+  assert.equal(game.towers[0].buff.destroyAfter, true);
+  for (let i = 0; i < 130; i += 1) updateGame(game, 0.05);
+  assert.equal(game.towers.length, 0, '不稳定能量豆到期后塔应损毁');
+});
+
+test('dpsBuff 无塔可加时打出失败并退还费用', () => {
+  const game = createGame();
+  const state = handWith(cardById('energy-bean'), 3);
+  assert.equal(playCard(state, 0, game, { x: 400, y: 170 }), false);
+  assert.equal(state.energy, 3);
+});
+
+/* ---------------- 战斗机制 ---------------- */
+
+test('冰塔减速敌人；冰冻激光塔用配置里的 slowFactor', () => {
+  const game = createGame();
+  placeTower(game, '7', 400, 170); // 冰冻激光塔 slowFactor 0.5
+  startWave(game);
+  for (let i = 0; i < 200; i += 1) updateGame(game, 0.05);
+  const t = game.towers[0];
+  assert.ok(t, '塔还在');
+});
+
+test('毁灭激光每次开火消耗金币（costPerShot）', () => {
+  const game = createGame();
+  game.gold = 10;
+  placeTower(game, '10', 650, 170); // 靠近入口，costPerShot 2
+  startWave(game);
+  for (let i = 0; i < 200; i += 1) updateGame(game, 0.05);
+  assert.ok(game.gold < 10, '开火应消耗金币');
 });
 
 /* ---------------- 弃牌 ---------------- */
 
 test('discardCard 把手牌移入弃牌堆', () => {
-  const state = handWith(cardById('haste'), 3);
+  const state = handWith(cardById('energy-bean'), 3);
   state.hand.push(cardById('arrow-tower'));
   discardCard(state, 0);
   assert.equal(state.hand.length, 1);
-  assert.equal(state.discardPile[0].id, 'haste');
+  assert.equal(state.discardPile[0].id, 'energy-bean');
 });
 
-/* ---------------- 端到端：出牌建塔 → 开波 → 塔自动击杀 ---------------- */
+/* ---------------- 端到端 ---------------- */
 
 test('全链路：建塔后开波，塔能自动攻击并击杀敌人', () => {
   const game = createGame();

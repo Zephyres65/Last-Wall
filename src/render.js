@@ -80,7 +80,14 @@ const TOWER_URLS = {
   '3': towerIceUrl,
   ice: towerIceUrl,
   'ice-tower': towerIceUrl,
-  '冰塔': towerIceUrl
+  '冰塔': towerIceUrl,
+  // ctr2333 原设计的 8 种新塔：没有专属素材，就近复用同类塔图，颜色由 towerColor 区分
+  '4': towerArrowUrl, '机枪': towerArrowUrl,
+  '5': towerCannonUrl, '火炮': towerCannonUrl,
+  '6': towerCannonUrl, '喷火器': towerCannonUrl,
+  '7': towerIceUrl, '冰冻激光塔': towerIceUrl,
+  '10': towerIceUrl, '毁灭激光': towerIceUrl,
+  '11': towerArrowUrl, '重机枪': towerArrowUrl
 };
 
 const ENEMY_URLS = {
@@ -104,7 +111,16 @@ const CARD_URLS = {
   'barrage': cardBarrageUrl,
   'fire-cover': cardBarrageUrl,
   'upgrade': cardUpgradeUrl,
-  'fortify': cardUpgradeUrl
+  'fortify': cardUpgradeUrl,
+  // ctr2333 原设计的 10 张卡：新建塔牌复用同类素材，豆子牌用增益/伤害素材兜底
+  'machinegun': cardArrowTowerUrl,
+  'artillery': cardCannonTowerUrl,
+  'flamethrower': cardBarrageUrl,
+  'ice-laser': cardIceTowerUrl,
+  'energy-bean': cardHasteUrl,
+  'volatile-bean': cardHasteUrl,
+  'doom-laser': cardBarrageUrl,
+  'heavy-machinegun': cardArrowTowerUrl
 };
 
 // 卡牌类型图标（Lucide，ISC 许可，见 assets/icons/）。
@@ -832,8 +848,18 @@ function drawWall(ctx, state, fx, time) {
   ctx.restore();
 }
 
+// ctr2333 原设计 11 种塔的主题色（与 data/towers.json 的 color 一致）
+const TOWER_COLORS = {
+  '1': '#6ee7b7', '2': '#fca5a5', '3': '#93c5fd',
+  '4': '#e8d3a0', '5': '#c9a2a2', '6': '#f5b883',
+  '7': '#93c5fd', '8': '#f3e98a', '9': '#d98fe0',
+  '10': '#f87171', '11': '#fbbf24'
+};
+
 function towerColor(tower) {
   const id = String(tower.configId ?? tower.id ?? '');
+  if (TOWER_COLORS[id]) return TOWER_COLORS[id];
+  if (tower.color) return tower.color;
   if (id.includes('cannon') || id === '2') return C.cannon;
   if (id.includes('ice') || id === '3') return C.ice;
   return C.arrow;
@@ -1201,14 +1227,16 @@ function drawGhost(ctx, state, time) {
   const card = shared.drag.card;
   if (!card) return;
   if (!shared.drag.overCanvas) return;
-  if (card.type === 'effect' && card.effect !== 'upgrade') return;
+  // dpsBuff（能量豆）也是「指定塔」类卡牌：拖到塔附近才有效。
+  const isTargetCard = card.effect === 'upgrade' || card.effect === 'dpsBuff';
+  if (card.type === 'effect' && !isTargetCard) return;
 
   const { x, y } = shared.drag;
   if (!shared.drag.x && !shared.drag.y) return;
 
   const onTower = state.towers.some((t) => Math.hypot((t.x ?? 0) - x, (t.y ?? 0) - y) < 34);
   const onPath = distanceToPath(state.path, x, y) < 40;
-  const valid = card.effect === 'upgrade' ? onTower : !onTower && !onPath;
+  const valid = isTargetCard ? onTower : !onTower && !onPath;
   const color = valid ? C.ok : C.danger;
 
   ctx.save();
@@ -1415,7 +1443,11 @@ const EFFECT_LABELS = {
   gainEnergy: '费用',
   haste: '增益',
   barrage: '伤害',
-  upgrade: '升级'
+  upgrade: '升级',
+  dpsBuff: '增益',
+  hasteTowers: '增益',
+  nukeEnemies: '伤害',
+  upgradeTower: '升级'
 };
 
 function cardTypeLabel(card) {
@@ -1427,9 +1459,10 @@ function cardIcon(card) {
   if (card.effect === 'placeTower' || card.type === 'tower') return ICONS.tower;
   if (card.effect === 'healWall') return ICONS.shield;
   if (card.effect === 'gainEnergy') return ICONS.zap;
-  if (card.effect === 'haste') return ICONS.gauge;
-  if (card.effect === 'barrage') return ICONS.flame;
-  if (card.effect === 'upgrade') return ICONS.up;
+  if (card.effect === 'haste' || card.effect === 'hasteTowers') return ICONS.gauge;
+  if (card.effect === 'barrage' || card.effect === 'nukeEnemies') return ICONS.flame;
+  if (card.effect === 'upgrade' || card.effect === 'upgradeTower') return ICONS.up;
+  if (card.effect === 'dpsBuff') return ICONS.zap;
   return ICONS.layers;
 }
 

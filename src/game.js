@@ -18,9 +18,16 @@
 //   game.spawnQueue   [{ at, configId }]    —— 本波还没出生的敌人队列，at 为出生时刻
 //   game.nextIds      { tower, enemy }      —— 递增 id 计数
 // 在 Tower 上新增：damage / range / fireRate / level / kind / color / name
-//   （建塔时从 towers.json 复制，升级「修复工事」只改这座塔自己的数值，不碰配置表）
-// 在 Enemy 上新增：name / baseSpeed / progress / slowUntil / reward / leakDamage / color
-//   —— speed 字段始终是「当前实际速度」，减速时变为 baseSpeed×0.6，到期后恢复
+//   （建塔时从 towers.json 复制，升级只改这座塔自己的数值，不碰配置表）
+//   ctr2333 原设计的塔机制字段也一并复制：projectile / attackArcDeg / sweepArcDeg /
+//   aoeRadius / burnDamage / burnDuration / slowFactor / slowDuration / pierce /
+//   barrageCount / spreadArcDeg / costPerShot，由 updateTowers 读取并生效。
+// 在 Enemy 上新增：name / baseSpeed / progress / slowUntil / slowFactor / reward /
+//   leakDamage / color / burn —— speed 始终是「当前实际速度」，减速时按 slowFactor 缩放。
+//
+// 卡牌效果（C 的 playCard 调用）：
+//   applyEffect(game, 'dpsBuff', {multiplier,duration,destroyAfter}, tower)
+//     —— 给指定塔挂 buff；到期自动恢复，不稳定能量豆到期后损毁该塔。
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
@@ -62,8 +69,13 @@ const UPGRADE_RADIUS = 40;     // 修复工事：target 周围 40px 内找最近
 const UPGRADE_DAMAGE_MULT = 1.5;
 const UPGRADE_RANGE_BONUS = 20;
 
-// 子弹飞行速度（像素/秒），按塔的类型区分
-const PROJECTILE_SPEED = { arrow: 480, cannon: 280, ice: 360 };
+// 子弹飞行速度（像素/秒）。ctr2333 的 11 种塔按 projectile 字段归类：
+//   arrow 单体 / cannon 范围 / ice 减速 / beam 穿透直线 / cone 扇形灼烧 /
+//   barrage 弹幕 / hitscan 瞬发。未知类型回落到 arrow。
+const PROJECTILE_SPEED = {
+  arrow: 480, cannon: 280, ice: 360,
+  beam: 900, cone: 260, barrage: 620, hitscan: 1200
+};
 
 // 漏怪扣城防：enemies.json 暂无该字段，先按规则文档写一张小表；
 // 若以后 C 在配置里补了 leakDamage 字段，优先读配置。
@@ -89,17 +101,29 @@ function getWaveConfig(wave) {
   return list.find((w) => Number(w?.wave) === Number(wave)) || null;
 }
 
-/** 塔的流派：优先读配置里的 kind，否则按 id / 名字判断 1=箭塔 2=炮塔 3=冰塔。 */
+/**
+ * 塔的流派：优先读配置里的 kind / projectile 字段，否则按 id 判断。
+ * ctr2333 的 11 种塔 id → 流派：
+ *   1 箭塔 arrow / 2 炮塔 cannon / 3 冰塔 ice / 4 机枪 hitscan /
+ *   5 火炮 cannon / 6 喷火器 cone / 7 冰冻激光 beam / 10 毁灭激光 beam /
+ *   11 重机枪 barrage；8/9 是能量豆效果牌，不作为塔建造。
+ */
+const TOWER_KIND_BY_ID = {
+  '1': 'arrow', '2': 'cannon', '3': 'ice', '4': 'hitscan',
+  '5': 'cannon', '6': 'cone', '7': 'beam', '10': 'beam', '11': 'barrage'
+};
+
 function getTowerKind(cfg) {
   const raw = String(cfg.kind || cfg.type || '').toLowerCase();
   if (raw.includes('cannon') || raw.includes('splash') || raw.includes('炮')) return 'cannon';
-  if (raw.includes('ice') || raw.includes('slow') || raw.includes('冰')) return 'ice';
+  if (raw.includes('ice') || raw.includes('slow') || raw.includes('冰') || raw.includes('激光')) return 'ice';
   if (raw.includes('arrow') || raw.includes('箭')) return 'arrow';
+  if (raw.includes('beam')) return 'beam';
+  if (raw.includes('cone') || raw.includes('火')) return 'cone';
+  if (raw.includes('barrage')) return 'barrage';
+  if (raw.includes('hitscan') || raw.includes('机枪')) return 'hitscan';
   const id = String(cfg.id);
-  const name = String(cfg.name || '');
-  if (id === '2' || name.includes('炮')) return 'cannon';
-  if (id === '3' || name.includes('冰')) return 'ice';
-  return 'arrow';
+  return TOWER_KIND_BY_ID[id] || 'arrow';
 }
 
 /* ------------------------------ 几何工具 ------------------------------ */
@@ -247,6 +271,10 @@ export function updateGame(game, dt) {
   if (!game.nextIds) game.nextIds = { tower: 1, enemy: 1 };
 
   game.elapsed += dt;
+  _now = game.elapsed;
+
+  // 0. 塔的 buff 到期结算（能量豆 / 不稳定能量豆）
+  updateTowerBuffs(game);
 
   // 1. 到点的敌人出生
   spawnDueEnemies(game);
@@ -289,9 +317,25 @@ function updateEnemies(game, dt) {
   const keep = [];
 
   for (const enemy of game.enemies) {
-    // 减速到期自动恢复；enemy.speed 始终存「当前实际速度」
-    if (enemy.slowUntil && game.elapsed >= enemy.slowUntil) enemy.slowUntil = 0;
-    enemy.speed = enemy.slowUntil > game.elapsed ? enemy.baseSpeed * SLOW_FACTOR : enemy.baseSpeed;
+    // 减速到期自动恢复；enemy.speed 始终存「当前实际速度」。
+    // slowFactor 由冰塔 / 冰冻激光塔写入，缺省 0.6。
+    if (enemy.slowUntil && game.elapsed >= enemy.slowUntil) {
+      enemy.slowUntil = 0;
+      enemy.slowFactor = 0;
+    }
+    const factor = Number(enemy.slowFactor) || SLOW_FACTOR;
+    enemy.speed = enemy.slowUntil > game.elapsed ? enemy.baseSpeed * factor : enemy.baseSpeed;
+
+    // 灼烧 DoT（喷火器）：每隔 burnTickInterval 扣 burnDamage，直到 burnUntil。
+    if (enemy.burnUntil && game.elapsed < enemy.burnUntil) {
+      const interval = Math.max(0.1, Number(enemy.burnTickInterval) || 1);
+      if (game.elapsed >= (enemy.burnNextTick || 0)) {
+        damageEnemy(enemy, enemy.burnDamage || 0);
+        enemy.burnNextTick = game.elapsed + interval;
+      }
+    } else if (enemy.burnUntil) {
+      enemy.burnUntil = 0;
+    }
 
     let remaining = enemy.speed * dt;
     let reachedEnd = false;
@@ -361,6 +405,44 @@ function findTarget(game, tower) {
   return best;
 }
 
+/**
+ * 塔 buff 到期结算：能量豆在 expiresAt 到期后恢复；
+ * 不稳定能量豆（destroyAfter）到期后把这座塔从场上移除。
+ */
+function updateTowerBuffs(game) {
+  if (!Array.isArray(game.towers)) return;
+  const keep = [];
+  for (const tower of game.towers) {
+    const buff = tower.buff;
+    if (buff && buff.expiresAt > 0 && game.elapsed >= buff.expiresAt) {
+      if (buff.destroyAfter) {
+        // 效果结束后损毁该塔，不留在场上
+        continue;
+      }
+      tower.buff = null;
+    }
+    keep.push(tower);
+  }
+  game.towers = keep;
+}
+
+/** 塔当前伤害：ct2333 的能量豆 buff 在此乘算。 */
+function getTowerDamage(tower) {
+  let dmg = Number(tower.damage) || 0;
+  const buff = tower.buff;
+  if (buff && buff.multiplier > 0 && (buff.expiresAt === 0 || gameTimeAllows(buff))) {
+    dmg *= buff.multiplier;
+  }
+  return dmg;
+}
+
+// dpsBuff 的到期判定放在 updateGame 里统一处理；这里的 helper 只做「未到期」判断。
+// 用一个模块级的当前时刻（每次 updateGame 开头写入），避免改函数签名。
+let _now = 0;
+function gameTimeAllows(buff) {
+  return _now < (Number(buff.expiresAt) || 0);
+}
+
 function updateTowers(game, dt) {
   const haste = getHasteMultiplier(game);
   for (const tower of game.towers) {
@@ -373,21 +455,65 @@ function updateTowers(game, dt) {
       continue;
     }
 
+    // costPerShot：毁灭激光 / 重机枪每次开火消耗金币；金币不足则本轮不开火。
+    const perShot = Number(tower.costPerShot) || 0;
+    if (perShot > 0 && (Number(game.gold) || 0) < perShot) {
+      tower.cooldown = 0.1;
+      continue;
+    }
+    if (perShot > 0) game.gold -= perShot;
+
     // cooldown 是「距离下一次开火还差多少秒」：接下来要等 1 / 每秒攻击次数
     const fireRate = Math.max(0.01, Number(tower.fireRate) || 1);
     tower.cooldown = 1 / fireRate;
+
+    const kind = tower.kind;
+    const damage = getTowerDamage(tower);
+
+    // barrage：重机枪一次倾泻多发弹幕，每发独立追踪目标（穿声明：pierce 由命中点附近的溅射体现）。
+    if (kind === 'barrage') {
+      const count = Math.max(1, Number(tower.barrageCount) || 1);
+      const spread = Number(tower.spreadArcDeg) || 0;
+      for (let i = 0; i < count; i += 1) {
+        const angle = spread > 0 ? (i / Math.max(1, count - 1) - 0.5) * spread * Math.PI / 180 : 0;
+        const dx = target.x - tower.x;
+        const dy = target.y - tower.y;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        game.projectiles.push({
+          x: tower.x,
+          y: tower.y,
+          targetX: tower.x + dx * cos - dy * sin,
+          targetY: tower.y + dx * sin + dy * cos,
+          damage,
+          speed: PROJECTILE_SPEED.barrage,
+          kind: 'barrage',
+          splashRadius: 0,
+          targetId: target.id,
+          color: tower.color,
+          pierce: Number(tower.pierce) || 0
+        });
+      }
+      continue;
+    }
 
     game.projectiles.push({
       x: tower.x,
       y: tower.y,
       targetX: target.x,
       targetY: target.y,
-      damage: tower.damage,
-      speed: PROJECTILE_SPEED[tower.kind] || PROJECTILE_SPEED.arrow,
-      kind: tower.kind,
-      splashRadius: SPLASH_RADIUS,
+      damage,
+      speed: PROJECTILE_SPEED[kind] || PROJECTILE_SPEED.arrow,
+      kind,
+      splashRadius: kind === 'cannon' ? (Number(tower.aoeRadius) || SPLASH_RADIUS) : SPLASH_RADIUS,
       targetId: target.id,
-      color: tower.color
+      color: tower.color,
+      pierce: Number(tower.pierce) || 0,
+      slowFactor: Number(tower.slowFactor) || 0,
+      slowDuration: Number(tower.slowDuration) || 0,
+      burnDamage: Number(tower.burnDamage) || 0,
+      burnDuration: Number(tower.burnDuration) || 0,
+      burnTickInterval: Number(tower.burnTickInterval) || 1
     });
   }
 }
@@ -444,6 +570,8 @@ function updateProjectiles(game, dt) {
  */
 function resolveHit(game, proj, target) {
   const damage = Number(proj.damage) || 0;
+
+  // 炮塔 / 火炮：命中点范围内的敌人一起吃满伤害
   if (proj.kind === 'cannon') {
     const radius = Number(proj.splashRadius) || SPLASH_RADIUS;
     for (const enemy of game.enemies) {
@@ -453,11 +581,75 @@ function resolveHit(game, proj, target) {
     return;
   }
 
+  // beam（冰冻激光 / 毁灭激光）：pierce<0 表示穿透直线上全部敌人；否则只打主目标。
+  if (proj.kind === 'beam') {
+    const pierce = Number(proj.pierce) || 0;
+    if (pierce < 0) {
+      // 沿塔→目标方向的一条直线，命中线上所有敌人
+      const dx = proj.targetX - proj.x;
+      const dy = proj.targetY - proj.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      for (const enemy of game.enemies) {
+        if (enemy.hp <= 0) continue;
+        const ex = enemy.x - proj.x;
+        const ey = enemy.y - proj.y;
+        const along = ex * ux + ey * uy;
+        if (along < 0 || along > len) continue;
+        const perp = Math.abs(ex * uy - ey * ux);
+        if (perp <= 18) applyOnHit(game, proj, enemy, damage);
+      }
+      return;
+    }
+    if (target && target.hp > 0) applyOnHit(game, proj, target, damage);
+    return;
+  }
+
+  // cone（喷火器）：命中点附近小范围群伤 + 灼烧；pierce>1 的弹幕也走溅射。
+  if (proj.kind === 'cone') {
+    const radius = Number(proj.splashRadius) || 40;
+    for (const enemy of game.enemies) {
+      if (enemy.hp <= 0) continue;
+      if (Math.hypot(enemy.x - proj.x, enemy.y - proj.y) <= radius) applyOnHit(game, proj, enemy, damage);
+    }
+    return;
+  }
+
+  if (proj.kind === 'barrage' && (Number(proj.pierce) || 0) > 0) {
+    const radius = 26;
+    for (const enemy of game.enemies) {
+      if (enemy.hp <= 0) continue;
+      if (Math.hypot(enemy.x - proj.x, enemy.y - proj.y) <= radius) damageEnemy(enemy, damage);
+    }
+    return;
+  }
+
+  // arrow / ice / hitscan / barrage(默认)：单体
   if (!target || target.hp <= 0) return;
-  damageEnemy(target, damage);
-  if (proj.kind === 'ice' && target.hp > 0) {
-    target.slowUntil = game.elapsed + SLOW_DURATION;
-    target.speed = target.baseSpeed * SLOW_FACTOR;
+  applyOnHit(game, proj, target, damage);
+}
+
+/** 命中后附加减速 / 灼烧（冰塔、冰冻激光、喷火器）。 */
+function applyOnHit(game, proj, enemy, damage) {
+  damageEnemy(enemy, damage);
+  if (enemy.hp <= 0) return;
+  const sFactor = Number(proj.slowFactor) || 0;
+  if (sFactor > 0) {
+    enemy.slowFactor = sFactor;
+    enemy.slowUntil = game.elapsed + (Number(proj.slowDuration) || 2);
+    enemy.speed = enemy.baseSpeed * sFactor;
+  } else if (proj.kind === 'ice') {
+    enemy.slowFactor = SLOW_FACTOR;
+    enemy.slowUntil = game.elapsed + SLOW_DURATION;
+    enemy.speed = enemy.baseSpeed * SLOW_FACTOR;
+  }
+  const burnDamage = Number(proj.burnDamage) || 0;
+  if (burnDamage > 0) {
+    enemy.burnDamage = burnDamage;
+    enemy.burnTickInterval = Number(proj.burnTickInterval) || 1;
+    enemy.burnUntil = game.elapsed + (Number(proj.burnDuration) || 3);
+    enemy.burnNextTick = game.elapsed + enemy.burnTickInterval;
   }
 }
 
@@ -523,7 +715,23 @@ export function placeTower(game, configId, x, y) {
     fireRate: Number(cfg.fireRate) || 1,
     level: 0,
     color: cfg.color,
-    name: cfg.name || String(cfg.id)
+    name: cfg.name || String(cfg.id),
+    // ctr2333 原设计的机制字段（缺省值为 0/false，updateTowers 只在 >0 时读取）
+    projectile: cfg.projectile || kind,
+    attackArcDeg: Number(cfg.attackArcDeg) || 0,
+    sweepArcDeg: Number(cfg.sweepArcDeg) || 0,
+    aoeRadius: Number(cfg.aoeRadius) || 0,
+    burnDamage: Number(cfg.burnDamage) || 0,
+    burnDuration: Number(cfg.burnDuration) || 0,
+    burnTickInterval: Number(cfg.burnTickInterval) || 1,
+    slowFactor: Number(cfg.slowFactor) || 0,
+    slowDuration: Number(cfg.slowDuration) || 0,
+    pierce: cfg.pierce === undefined ? 0 : Number(cfg.pierce),
+    barrageCount: Number(cfg.barrageCount) || 0,
+    spreadArcDeg: Number(cfg.spreadArcDeg) || 0,
+    costPerShot: Number(cfg.costPerShot) || 0,
+    rotationMode: cfg.rotationMode || 'none',
+    rangeBand: cfg.rangeBand || ''
   };
   game.nextIds.tower += 1;
   game.towers.push(tower);
@@ -543,6 +751,22 @@ export function placeTower(game, configId, x, y) {
 export function applyEffect(game, effect, value, target) {
   if (!game) return false;
   if (!game.buffs) game.buffs = { hasteUntil: 0 };
+
+  // dpsBuff：能量豆 / 不稳定能量豆。value 是 { multiplier, duration, destroyAfter } 对象，
+  // target 是要 buff 的塔实例（由 C 的 applyDpsBuff 选定）。
+  if (effect === 'dpsBuff') {
+    if (!target || !Array.isArray(game.towers) || !game.towers.includes(target)) return false;
+    const multiplier = Number(value?.multiplier) || 2;
+    const duration = Number(value?.duration) || 0;
+    target.buff = {
+      multiplier,
+      duration,
+      expiresAt: duration > 0 ? game.elapsed + duration : 0,
+      destroyAfter: Boolean(value?.destroyAfter)
+    };
+    return true;
+  }
+
   const amount = value === undefined || value === null || !Number.isFinite(Number(value)) ? null : Number(value);
 
   switch (effect) {

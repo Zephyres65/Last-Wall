@@ -6,8 +6,7 @@
     "type": "tower",
     "effect": "placeTower",
     "value": 1,
-    "range": 120,
-    "description": "在空位建造一座箭塔，射速快，单体稳定输出。"
+    "description": "在空位建造一座箭塔，射速快。"
   },
   {
     "id": "cannon-tower",
@@ -16,62 +15,98 @@
     "type": "tower",
     "effect": "placeTower",
     "value": 2,
-    "range": 100,
     "description": "范围伤害，对成群敌人有效。"
   },
   {
-    "id": "ice-tower",
-    "name": "冰塔",
+    "id": "machinegun",
+    "name": "机枪",
+    "cost": 2,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "4",
+    "attackArcDeg": 120,
+    "sweepArcDeg": 240,
+    "rangeBand": "medium",
+    "description": "120度射角，炮管旋转射击前方240度，射程中等。"
+  },
+  {
+    "id": "artillery",
+    "name": "火炮",
+    "cost": 4,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "5",
+    "rotation": "full",
+    "rangeBand": "far-inner-outer",
+    "description": "全角度射击，范围伤害，内外圈射程都远。"
+  },
+  {
+    "id": "flamethrower",
+    "name": "喷火器",
     "cost": 3,
     "type": "tower",
     "effect": "placeTower",
-    "value": 3,
-    "range": 110,
-    "description": "命中减速 40%，持续 2 秒。"
+    "towerId": "6",
+    "attackArcDeg": 60,
+    "rotation": "full",
+    "rangeBand": "close",
+    "aoe": true,
+    "burn": true,
+    "description": "60度射角范围喷火，360度旋转，近距灼烧伤害。"
   },
   {
-    "id": "repair-wall",
-    "name": "修补城墙",
-    "cost": 1,
-    "type": "effect",
-    "effect": "healWall",
-    "value": 3,
-    "description": "立即恢复 3 点城墙耐久（不超过上限）。"
+    "id": "ice-laser",
+    "name": "冰冻激光塔",
+    "cost": 5,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "7",
+    "rotation": "full",
+    "rangeBand": "far",
+    "slow": true,
+    "description": "360度旋转射击，射程远，命中敌人冰冻减速。"
   },
   {
-    "id": "rally",
-    "name": "紧急征召",
-    "cost": 1,
-    "type": "effect",
-    "effect": "gainEnergy",
-    "value": 2,
-    "description": "立即获得 2 点费用，可临时超过上限。"
-  },
-  {
-    "id": "haste",
-    "name": "全体加速",
-    "cost": 2,
-    "type": "effect",
-    "effect": "haste",
-    "value": 5,
-    "description": "所有塔攻速 ×1.5，持续 5 秒。"
-  },
-  {
-    "id": "barrage",
-    "name": "火力覆盖",
+    "id": "energy-bean",
+    "name": "能量豆",
     "cost": 3,
     "type": "effect",
-    "effect": "barrage",
-    "value": 15,
-    "description": "对场上所有敌人造成 15 点伤害。"
+    "effect": "dpsBuff",
+    "towerId": "8",
+    "buffMultiplier": 2,
+    "duration": 8,
+    "description": "对一个塔使用，8秒内该塔火力翻倍。"
   },
   {
-    "id": "upgrade",
-    "name": "修复工事",
+    "id": "volatile-bean",
+    "name": "不稳定能量豆",
     "cost": 2,
     "type": "effect",
-    "effect": "upgrade",
-    "value": 0,
-    "description": "拖拽到一座塔上：伤害 ×1.5、射程 +20。"
+    "effect": "dpsBuff",
+    "towerId": "9",
+    "buffMultiplier": 3,
+    "duration": 6,
+    "destroyAfter": true,
+    "description": "对一个塔使用，6秒内火力×3，效果结束后损毁该塔。"
+  },
+  {
+    "id": "doom-laser",
+    "name": "毁灭激光",
+    "cost": 3,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "10",
+    "costPerShot": 2,
+    "description": "每次攻击消耗2费用，超远射程高伤害，光束穿透直线上所有敌人。"
+  },
+  {
+    "id": "heavy-machinegun",
+    "name": "重机枪",
+    "cost": 4,
+    "type": "tower",
+    "effect": "placeTower",
+    "towerId": "11",
+    "costPerShot": 2,
+    "description": "每次攻击消耗2费用，向扇形区域倾泻一片弹幕，弹幕可穿透敌人。"
   }
 ]
