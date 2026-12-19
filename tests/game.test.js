@@ -431,6 +431,24 @@ test('a tower loses 5 HP to elite arrows and is removed once destroyed', () => {
   assert.equal(game.towers.length, 0, '5 点血被打完后塔应被移除');
 });
 
+test('at most 6 towers can stand at once; a freed slot can be reused and the 34px gap still applies', () => {
+  const game = createGame();
+  const slots = [[196, 170], [267, 170], [338, 170], [409, 170], [480, 170], [551, 170], [622, 170]];
+  for (let i = 0; i < 6; i += 1) {
+    assert.equal(placeTower(game, '1', slots[i][0], slots[i][1]), true, `第 ${i + 1} 座应建造成功`);
+  }
+  assert.equal(game.towers.length, 6);
+  assert.equal(placeTower(game, '1', slots[6][0], slots[6][1]), false, '第 7 座应被 6 座上限拒绝');
+  assert.equal(game.towers.length, 6);
+
+  // 距离约束不变：即使有空位，离已有塔 <34px 依然不能建
+  game.towers.splice(0, 1);
+  assert.equal(game.towers.length, 5);
+  assert.equal(placeTower(game, '1', 277, 170), false, '离已有塔 10px 仍不能建');
+  assert.equal(placeTower(game, '1', 196, 170), true, '腾出位置后可以补建');
+  assert.equal(game.towers.length, 6);
+});
+
 /* ---------------- 2.2：扇形射界（机枪、喷火器）与单体目标约束 ---------------- */
 
 test('machinegun only fires inside its 120-degree arc, and its aim sweeps in a 240-degree sector', () => {

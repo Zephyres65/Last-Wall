@@ -98,7 +98,7 @@
 3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
 4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
 5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
-6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219o` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219p` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 2.1 精英怪远程攻击 + 塔血量 5（2026-12-19）
 
@@ -120,7 +120,14 @@
 
 - 先按“每波基础怪数量减 1”下调；精英达到上限（第 4 波起）后，**每波基础怪总数比上一波 +4**：依次为 **4 / 7 / 10 / 14 / 18 / 22 / 26 / 30 / 34 / 38**。第 4 波的 +4 加在当波第一组（8 小兵 + 6 疾行者 = 14），后续同理（第 5 波 13 小兵 + 5 疾行者；第 6 波 13 小兵 + 8 疾行者 + 1 重甲兵；第 7 波 23 疾行者 + 3 重甲兵；第 8 波 26 小兵 + 4 重甲兵；第 9 波 29 疾行者 + 5 重甲兵；第 10 波 22 小兵 + 10 疾行者 + 6 重甲兵）。
 - 独立精英数量不随基础怪改动，仍按上限 3 的序列：第 1 波 0；第 2 波 1 弓；第 3 波弓 + 火；第 4 波起 2 弓 + 1 火（封顶 3）；总怪数 = 基础怪 + 精英。
-- `game.js` 的 `waves.json` import 加 `?v=20261219o` 防止浏览器缓存旧波次配置；缓存版本 n → o。
+- `game.js` 的 `waves.json` import 加版本参数防止浏览器缓存旧波次配置。
+
+## 2.4 塔上限 6 座 + 全部卡牌默认解锁（2026-12-19）
+
+- **塔数量上限 6**：`game.js` 新增 `MAX_TOWERS = 6`，`placeTower` 开头检查，已有 6 座时直接返回 false；塔被精英怪打掉后会腾出名额。**塔间距 `TOWER_GAP = 34` 保持不变**（`render.js` 的 `BUILD_TOWER_GAP` 同步 34）。
+- **全部卡牌默认解锁**：`cards.js` 的 `LOCKED_CARD_IDS` 清空，`initCardSystem` 的 `unlocked` 直接包含全部 11 张卡，抽牌堆也放入全部卡；不再需要花金币解锁（`unlockCard` 保留为空实现以兼容旧调用）。
+- **HUD 提示**：canvas 左上角金币徽章旁新增「塔 x/6」，满 6 座变红；拖拽建塔已达上限时预览变红并提示「塔已达上限 6 座」。金币商店面板改为显示「全部卡牌已解锁 / 场上塔数量 x/6」，仍保留花金币提高费用上限。
+- 缓存版本 o → p。
 
 ## 图标
 

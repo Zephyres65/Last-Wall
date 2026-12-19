@@ -27,25 +27,14 @@ const HAND_SIZE = 4;
 //   * B / data/waves.json：删掉第 6～10 波，只保留前 5 波并重排难度。
 const TARGET_MAX_WAVE = 5;
 
-// 任务 C：开局锁定、需花金币解锁的高阶卡（ctr2333 设计里曾被撤下的那批）。
-// 开局直接可用的基础卡：箭塔(arrow-tower)、炮塔(cannon-tower)、
-// 不稳定能量豆(volatile-bean)、修复塔(repair-tower)。
-// 下面 7 张默认锁住，花金币（data/cards.json 里的 unlockCost）解锁后才能进牌堆。
-const LOCKED_CARD_IDS = new Set([
-  'machinegun',      // 机枪
-  'artillery',       // 火炮
-  'flamethrower',    // 喷火器
-  'ice-laser',       // 冰冻激光塔
-  'energy-bean',     // 能量豆
-  'doom-laser',      // 毁灭激光
-  'heavy-machinegun' // 重机枪
-]);
+// 2.4 起：所有卡牌开局即为解锁状态，玩家可以自由使用任意塔卡（不再需要花金币解锁）。
+// 场上塔的建造数量由 game.js 的 MAX_TOWERS = 6 限制。
+const LOCKED_CARD_IDS = new Set();
 
-/** 卡牌是否可进入牌堆（基础卡永远可用，高阶卡需已解锁）。 */
-function isAvailable(card, unlocked) {
+/** 卡牌是否可进入牌堆（2.4 起全部可用）。 */
+function isAvailable(card) {
   if (!card) return false;
-  if (!LOCKED_CARD_IDS.has(card.id)) return true;
-  return !!(unlocked && unlocked.has(card.id));
+  return true;
 }
 
 /** 「提高费用等级」所需金币：首次 4 金，之后每次 +2（4 / 6 / 8 / …）。 */
@@ -70,14 +59,14 @@ export function initCardSystem(game) {
 
   const state = {
     hand: [],
-    // 任务 C：抽牌堆只放「当前已解锁」的卡，高阶卡未解锁前不会进手牌。
-    drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c, null))),
+    // 2.4 起所有卡牌都可用，抽牌堆包含全部卡（塔卡受 game.js 的 MAX_TOWERS=6 限制）。
+    drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c))),
     discardPile: [],
     // A1：固定费用上限从 3 提到 4。
     energy: 4,
     maxEnergy: 4,
-    // 任务 C：已解锁高阶卡的 id 集合。
-    unlocked: new Set(),
+    // 2.4 起全部卡牌默认解锁（保留集合以兼容既有查询）。
+    unlocked: new Set(CARD_DEFS.filter((c) => c && c.id).map((c) => c.id)),
     // 任务 5：「提高等级」＝提高费用上限（maxEnergy），每级消耗递增金币。
     energyLevel: 0
   };
@@ -196,26 +185,12 @@ export function discardCard(state, handIndex) {
 /* ------------------------------ 解锁 / 提高等级（任务 5 + C） ------------------------------ */
 
 /**
- * 花金币解锁一张高阶卡（任务 C）。
- * @param state 卡牌系统状态（含 unlocked 集合）
- * @param game  B 的 GameState（gold 从这里扣）
- * @param {string} cardId 卡牌 id
- * @returns {boolean} 是否解锁成功
+ * 兼容旧接口：2.4 起所有卡牌默认解锁，这里恒返回 false（没有需要解锁的卡）。
+ * @returns {boolean} 是否解锁成功（恒为 false）
  */
 export function unlockCard(state, game, cardId) {
-  if (!state || !state.unlocked) return false;
-  const card = CARD_DEFS.find((c) => c && c.id === cardId);
-  if (!card) return false;
-  if (!LOCKED_CARD_IDS.has(cardId)) return false; // 只有高阶卡需要解锁
-  if (state.unlocked.has(cardId)) return false;   // 已解锁
-  const cost = Number(card.unlockCost) || 0;
-  if ((Number(game && game.gold) || 0) < cost) return false;
-  game.gold -= cost;
-  state.unlocked.add(cardId);
-  // 解锁后立刻把这张卡洗进抽牌堆，本局即可抽到。
-  state.drawPile.push(card);
-  state.drawPile = shuffle(state.drawPile);
-  return true;
+  void state; void game; void cardId;
+  return false;
 }
 
 /**
@@ -345,19 +320,11 @@ function refreshShop() {
 
   let html = `<div class="lw-shop-head">金币 ${gold}</div>`;
 
-  html += '<div class="lw-shop-section">解锁高阶卡牌</div>';
-  for (const c of CARD_DEFS) {
-    if (!c || !LOCKED_CARD_IDS.has(c.id)) continue;
-    const unlocked = cards && cards.unlocked && cards.unlocked.has(c.id);
-    const cost = Number(c.unlockCost) || 0;
-    if (unlocked) {
-      html += `<div class="lw-shop-item is-unlocked"><span>${esc(c.name)}</span><span>已解锁</span></div>`;
-    } else {
-      const afford = gold >= cost;
-      html += `<div class="lw-shop-item${afford ? '' : ' is-locked'}"><span>${esc(c.name)}</span>` +
-        `<button type="button" class="lw-shop-buy" data-unlock="${esc(c.id)}"${afford ? '' : ' disabled'}>${cost} 金</button></div>`;
-    }
-  }
+  // 2.4 起所有卡牌默认解锁，这里只做提示；建造数量由场上 6 座塔的上限控制。
+  html += '<div class="lw-shop-section">卡牌</div>';
+  html += `<div class="lw-shop-item is-unlocked"><span>全部卡牌已解锁</span><span>${CARD_DEFS.length} 张</span></div>`;
+  const towerCount = Array.isArray(boundGame?.towers) ? boundGame.towers.length : 0;
+  html += `<div class="lw-shop-item is-unlocked"><span>场上塔数量</span><span>${towerCount} / 6</span></div>`;
 
   html += '<div class="lw-shop-section">提高费用等级</div>';
   const lv = Number(cards && cards.energyLevel) || 0;

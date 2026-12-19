@@ -114,6 +114,21 @@ test('原设计的新塔（机枪/喷火器/毁灭激光/重机枪）都能按�
 
 /* ---------------- 效果牌：能量豆 dpsBuff ---------------- */
 
+test('all cards are unlocked from the start (no gold purchase needed)', () => {
+  const game = createGame();
+  const state = initCardSystem(game);
+  const allIds = CARD_DEFS.filter((c) => c && c.id).map((c) => c.id);
+  assert.equal(state.unlocked.size, allIds.length, '所有卡牌都应在 unlocked 集合里');
+  for (const id of ['machinegun', 'artillery', 'flamethrower', 'ice-laser',
+    'energy-bean', 'doom-laser', 'heavy-machinegun']) {
+    assert.ok(state.unlocked.has(id), `${id} 应默认解锁`);
+  }
+  // 抽牌堆里包含全部卡（11 张），不再因为未解锁被过滤
+  assert.equal(state.drawPile.length, CARD_DEFS.length, '抽牌堆应包含全部卡牌');
+  // 建塔数量由 game.js 的 6 座上限控制，与解锁无关
+  assert.equal(placeTower(game, '10', 400, 170), true, '毁灭激光这类高阶塔开局即可建造');
+});
+
 test('能量豆给最近的塔挂 2 倍火力 buff，到期恢复', () => {
   const game = createGame();
   placeTower(game, '1', 400, 170);

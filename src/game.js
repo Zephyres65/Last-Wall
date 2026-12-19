@@ -70,6 +70,8 @@ const MAP_PATH = Object.freeze([
 const PATH_CLEARANCE = 40;   // 塔中心到路径折线的最短距离必须 ≥ 40px
 const TOWER_GAP = 34;        // 塔与塔中心距必须 ≥ 34px
 const EDGE_MARGIN = 18;      // 塔中心不能贴边
+// 场上塔的数量上限（2.4 新增）：同时最多 6 座，被摧毁/卖掉后才腾出名额。
+const MAX_TOWERS = 6;
 
 // 特殊效果参数
 const HASTE_FACTOR = 1.5;      // 全体加速：攻速 ×1.5
@@ -1043,6 +1045,9 @@ export function placeTower(game, configId, x, y) {
   const cfg = towerConfigs.get(String(configId));
   if (!cfg) return false;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+
+  // 0. 场上最多 6 座塔；到达上限后必须先腾出位置（被精英怪摧毁）才能继续建。
+  if (Array.isArray(game.towers) && game.towers.length >= MAX_TOWERS) return false;
 
   // 1. 必须在画布内（留一点边距，避免塔画一半在屏幕外）
   if (x < EDGE_MARGIN || x > FIELD_WIDTH - EDGE_MARGIN) return false;

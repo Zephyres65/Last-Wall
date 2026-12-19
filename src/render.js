@@ -1986,6 +1986,21 @@ function drawCanvasHud(ctx, state, fx, time) {
   ctx.fill();
   ctx.fillStyle = C.goldL;
   ctx.fillText(goldText, 52, 28);
+
+  // 塔数量徽章（2.4）：紧挨金币显示 塔 x/6，满了变红。
+  const towerNow = Array.isArray(state.towers) ? state.towers.length : 0;
+  const towerLabel = `塔 ${towerNow}/${BUILD_MAX_TOWERS}`;
+  const towerW = ctx.measureText(towerLabel).width + 22;
+  const towerX = 14 + badgeW + 8;
+  ctx.fillStyle = 'rgba(12,11,20,0.62)';
+  roundRect(ctx, towerX, 12, towerW, 30, 8);
+  ctx.fill();
+  ctx.strokeStyle = towerNow >= BUILD_MAX_TOWERS ? 'rgba(248,113,113,0.7)' : 'rgba(214,178,106,0.35)';
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, towerX, 12, towerW, 30, 8);
+  ctx.stroke();
+  ctx.fillStyle = towerNow >= BUILD_MAX_TOWERS ? '#ff9d9d' : C.goldL;
+  ctx.fillText(towerLabel, towerX + 11, 28);
   ctx.restore();
 
   // 波次脉冲提示
@@ -2038,8 +2053,15 @@ const BUILD_COL_XS = [196, 267, 338, 409, 480, 551, 622, 693, 764];
 const BUILD_EDGE = 18;          // 与 game.js 的 EDGE_MARGIN 一致
 const BUILD_PATH_CLEARANCE = 40; // 与 game.js 的 PATH_CLEARANCE 一致
 const BUILD_TOWER_GAP = 34;      // 与 game.js 的 TOWER_GAP 一致
+const BUILD_MAX_TOWERS = 6;      // 与 game.js 的 MAX_TOWERS 一致：场上最多 6 座塔
+
+/** 场上塔是否已达上限（达到后不能再建，必须先腾出位置）。 */
+function buildLimitReached(state) {
+  return Array.isArray(state.towers) && state.towers.length >= BUILD_MAX_TOWERS;
+}
 
 function isBuildPointFree(state, x, y) {
+  if (buildLimitReached(state)) return false;
   if (!(x >= BUILD_EDGE && x <= W - BUILD_EDGE && y >= BUILD_EDGE && y <= H - BUILD_EDGE)) return false;
   if (distanceToPath(state.path, x, y) < BUILD_PATH_CLEARANCE) return false;
   for (const t of state.towers) {
@@ -2150,6 +2172,27 @@ function drawGhost(ctx, state, time) {
     drawTowerShape(ctx, x, y - 12, color);
   }
   ctx.restore();
+
+  // 已达 6 座上限：在预览上方明确提示，避免玩家以为是位置不合法。
+  if (!isTargetCard && buildLimitReached(state)) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 13px "Microsoft YaHei", system-ui, sans-serif';
+    const label = `塔已达上限 ${BUILD_MAX_TOWERS} 座`;
+    const tw = ctx.measureText(label).width + 16;
+    const ty = y - 46;
+    ctx.fillStyle = 'rgba(18,16,26,0.92)';
+    roundRect(ctx, x - tw / 2, ty - 11, tw, 22, 6);
+    ctx.fill();
+    ctx.strokeStyle = alpha(C.danger, 0.85);
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, x - tw / 2, ty - 11, tw, 22, 6);
+    ctx.stroke();
+    ctx.fillStyle = '#ffb4b4';
+    ctx.fillText(label, x, ty + 0.5);
+    ctx.restore();
+  }
 }
 
 function distanceToPath(path, x, y) {
