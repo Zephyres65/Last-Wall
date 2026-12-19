@@ -97,7 +97,7 @@
     "effect": "placeTower",
     "towerId": "10",
     "costPerShot": 2,
-    "description": "每次攻击消耗2费用，超远射程高伤害，光束穿透直线上所有敌人。"
+    "description": "每次攻击消耗2费用，超远射程光束穿透直线敌人；伤害随穿透逐个递减。"
   },
   {
     "id": "heavy-machinegun",

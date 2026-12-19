@@ -166,6 +166,28 @@ test('毁灭激光每次开火消耗金币（costPerShot）', () => {
   assert.ok(game.gold < 10, '开火应消耗金币');
 });
 
+test('毁灭激光穿透伤害逐个递减，一发不会清掉整列小兵', () => {
+  const game = createGame();
+  game.gold = 100;
+  game.status = 'running';
+  game.spawnQueue = [];
+  placeTower(game, '10', 650, 170);
+  assert.equal(game.towers.length, 1, '塔应建成');
+  [690, 720, 750, 780].forEach((x, i) => {
+    game.enemies.push({
+      id: `e${i}`, configId: 'grunt', name: '小兵',
+      x, y: 170, hp: 30, maxHp: 30, baseSpeed: 0, speed: 0,
+      pathIndex: 0, progress: i, slowUntil: 0, reward: 0,
+      leakDamage: 1, color: '#facc15'
+    });
+  });
+  game.towers[0].cooldown = 0;
+  for (let i = 0; i < 20; i += 1) updateGame(game, 0.02);
+  const alive = game.enemies.filter((e) => e.hp > 0).length;
+  assert.ok(game.enemies.some((e) => e.hp < 30), '至少要有敌人吃到激光伤害');
+  assert.ok(alive >= 2, `一发不应清掉整列，实际存活 ${alive}`);
+});
+
 /* ---------------- 弃牌 ---------------- */
 
 test('discardCard 把手牌移入弃牌堆', () => {

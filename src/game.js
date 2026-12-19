@@ -509,6 +509,7 @@ function updateTowers(game, dt) {
       targetId: target.id,
       color: tower.color,
       pierce: Number(tower.pierce) || 0,
+      pierceFalloff: Number(tower.pierceFalloff) || 0,
       slowFactor: Number(tower.slowFactor) || 0,
       slowDuration: Number(tower.slowDuration) || 0,
       burnDamage: Number(tower.burnDamage) || 0,
@@ -582,15 +583,17 @@ function resolveHit(game, proj, target) {
   }
 
   // beam（冰冻激光 / 毁灭激光）：pierce<0 表示穿透直线上全部敌人；否则只打主目标。
+  // pierceFalloff>0 时伤害按命中顺序逐个衰减，避免一发清空整列。
   if (proj.kind === 'beam') {
     const pierce = Number(proj.pierce) || 0;
     if (pierce < 0) {
-      // 沿塔→目标方向的一条直线，命中线上所有敌人
       const dx = proj.targetX - proj.x;
       const dy = proj.targetY - proj.y;
       const len = Math.hypot(dx, dy) || 1;
       const ux = dx / len;
       const uy = dy / len;
+      const falloff = Number(proj.pierceFalloff) || 0;
+      const hits = [];
       for (const enemy of game.enemies) {
         if (enemy.hp <= 0) continue;
         const ex = enemy.x - proj.x;
@@ -598,8 +601,14 @@ function resolveHit(game, proj, target) {
         const along = ex * ux + ey * uy;
         if (along < 0 || along > len) continue;
         const perp = Math.abs(ex * uy - ey * ux);
-        if (perp <= 18) applyOnHit(game, proj, enemy, damage);
+        if (perp <= 18) hits.push({ enemy, along });
       }
+      // 按离塔由近到远结算，保证衰减顺序与光束方向一致
+      hits.sort((a, b) => a.along - b.along);
+      hits.forEach((hit, index) => {
+        const hitDamage = falloff > 0 ? damage * Math.pow(falloff, index) : damage;
+        applyOnHit(game, proj, hit.enemy, hitDamage);
+      });
       return;
     }
     if (target && target.hp > 0) applyOnHit(game, proj, target, damage);
@@ -727,6 +736,7 @@ export function placeTower(game, configId, x, y) {
     slowFactor: Number(cfg.slowFactor) || 0,
     slowDuration: Number(cfg.slowDuration) || 0,
     pierce: cfg.pierce === undefined ? 0 : Number(cfg.pierce),
+    pierceFalloff: Number(cfg.pierceFalloff) || 0,
     barrageCount: Number(cfg.barrageCount) || 0,
     spreadArcDeg: Number(cfg.spreadArcDeg) || 0,
     costPerShot: Number(cfg.costPerShot) || 0,
