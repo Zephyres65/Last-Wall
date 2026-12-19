@@ -21,11 +21,11 @@ function handWith(card, energy = 3) {
 
 /* ---------------- 配置契约：ctr2333 原设计 ---------------- */
 
-test('恢复 ctr2333 原设计：10 张卡、11 种塔、10 波', () => {
-  assert.equal(cardsData.length, 10, '10 张卡');
+test('ctr2333 原设计 + 修复塔：11 张卡、11 种塔、10 波', () => {
+  assert.equal(cardsData.length, 11, '11 张卡（含修复塔）');
   assert.equal(towersData.length, 11, '11 种塔');
   assert.equal(wavesData.length, 10, '10 波');
-  const known = ['placeTower', 'dpsBuff'];
+  const known = ['placeTower', 'dpsBuff', 'upgradeTower'];
   for (const c of cardsData) {
     assert.ok(known.includes(c.effect), `卡牌 ${c.id} 的 effect ${c.effect} 不受支持`);
   }
