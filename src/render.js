@@ -191,6 +191,10 @@ const ICONS = {
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
   up: '<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  crosshair: '<circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/>',
+  bomb: '<circle cx="11" cy="13" r="9"/><path d="M14.35 4.65 16.3 2.7a2.41 2.41 0 0 1 3.4 0l1.6 1.6a2.4 2.4 0 0 1 0 3.4l-1.95 1.95"/><path d="m22 2-1.5 1.5"/>',
+  snowflake: '<path d="m10 20-1.25-2.5L6 18"/><path d="M10 4 8.75 6.5 6 6"/><path d="m14 20 1.25-2.5L18 18"/><path d="m14 4 1.25 2.5L18 6"/><path d="m17 21-3-6h-4"/><path d="m17 3-3 6 1.5 3"/><path d="M2 12h6.5L10 9"/><path d="m20 10-1.5 2 1.5 2"/><path d="M22 12h-6.5L14 15"/><path d="m4 10 1.5 2L4 14"/><path d="m7 21 3-6-1.5-3"/><path d="m7 3 3 6h4"/>',
   hammer: '<path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>',
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>',
   volume: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
@@ -275,6 +279,8 @@ const shared = {
   lastCards: null,
   lastState: null,
   lastFx: null,
+  selectedIndex: null,   // 手机端点选卡牌时的下标（再点战场落点出牌）
+  touch: { pointerId: null, startX: 0, startY: 0, moved: false, lastPlayAt: 0 },
   overlayLatch: null,
   overlay: null,
   audio: null,
@@ -1871,6 +1877,18 @@ function cardTypeLabel(card) {
 }
 
 function cardIcon(card) {
+  const id = String(card.id ?? '');
+  // 塔牌的类型图标按这座塔的实际功能给：单体/范围/速射/灼烧/减速/激光/弹幕。
+  if (id === 'arrow-tower') return ICONS.target;
+  if (id === 'cannon-tower') return ICONS.bomb;
+  if (id === 'machinegun') return ICONS.crosshair;
+  if (id === 'artillery') return ICONS.bomb;
+  if (id === 'flamethrower') return ICONS.flame;
+  if (id === 'ice-laser') return ICONS.snowflake;
+  if (id === 'doom-laser') return ICONS.zap;
+  if (id === 'heavy-machinegun') return ICONS.gauge;
+  if (id === 'energy-bean') return ICONS.zap;
+  if (id === 'volatile-bean') return ICONS.flame;
   if (card.effect === 'placeTower' || card.type === 'tower') return ICONS.tower;
   if (card.effect === 'healWall') return ICONS.shield;
   if (card.effect === 'gainEnergy') return ICONS.zap;
@@ -1960,6 +1978,12 @@ function buildCardElement(card, index, energy, demo) {
   return el;
 }
 
+function clearSelection() {
+  shared.selectedIndex = null;
+  if (shared.handCards) shared.handCards.forEach((el) => el.classList.remove('is-selected'));
+  document.body.classList.remove('lw-selected-card');
+}
+
 function syncHand(state, cards) {
   const hand = shared.hand || document.querySelector('#hand');
   shared.hand = hand;
@@ -1983,11 +2007,14 @@ function syncHand(state, cards) {
         if (!c) return;
         el.classList.toggle('is-locked', (c.cost ?? 0) > energy);
       });
+      // 手牌变少后旧的选中下标可能越界，及时清掉，免得点战场时瞄到不存在的牌。
+      if (shared.selectedIndex !== null && shared.selectedIndex >= source.length) clearSelection();
     }
     return;
   }
   if (shared.drag.active) return;
 
+  clearSelection();
   shared.handSig = sig;
   shared.handCards = [];
   hand.textContent = '';
@@ -2123,6 +2150,8 @@ function installGlobalListeners() {
     (event) => {
       const canvas = shared.canvas || document.querySelector('#battlefield');
       if (!canvas || event.target !== canvas) return;
+      // 触屏「点选卡牌→点战场」出牌时可能补发 click，忽略它，避免顺带选中落点处的塔。
+      if (shared.touch.lastPlayAt && nowMs() - shared.touch.lastPlayAt < 500) return;
       const state = shared.lastState;
       if (!state) return;
       const p = clientToCanvas(event.clientX, event.clientY);
@@ -2150,6 +2179,151 @@ function installGlobalListeners() {
     },
     true
   );
+
+  /* ---- 手机端触屏出牌：HTML5 drag&drop 在触屏上不生效，这里用 Pointer Events 补一套 ----
+   * 两种手势都支持：
+   *   1) 按住卡牌拖到战场上松手 —— 等同桌面拖拽；
+   *   2) 轻点卡牌选中，再轻点战场落点 —— 适合单手 / 小屏。
+   * 落点统一换算成 800×480 画布坐标，通过 lastwall:cardplay 交给 main.js 调 C 的 playCard。
+   */
+  const isTouchPointer = (event) => event.pointerType === 'touch' || event.pointerType === 'pen';
+
+  const resetTouchVisual = () => {
+    shared.touch.pointerId = null;
+    shared.touch.moved = false;
+    shared.drag.active = false;
+    shared.drag.index = null;
+    shared.drag.card = null;
+    shared.drag.overCanvas = false;
+    document.body.classList.remove('lw-dragging');
+    const canvas = shared.canvas || document.querySelector('#battlefield');
+    if (canvas) canvas.classList.remove('lw-drop-target', 'lw-drop-hover');
+  };
+
+  const pointInsideRect = (rect, clientX, clientY) =>
+    clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+
+  const dispatchCardPlay = (index, clientX, clientY) => {
+    const p = clientToCanvas(clientX, clientY);
+    // 与桌面 drop 同样的自动成行吸附：塔牌吸附到最近的合法建塔格，把精确坐标交给 main.js。
+    let x = p.x;
+    let y = p.y;
+    const st = shared.lastState;
+    const card = shared.handSource ? shared.handSource[index] : null;
+    if (st && isTowerPlacementCard(card)) {
+      const snapped = nearestBuildSlot(st, p.x, p.y);
+      if (snapped) {
+        x = snapped.x;
+        y = snapped.y;
+      }
+    }
+    shared.touch.lastPlayAt = nowMs();
+    clearSelection();
+    window.dispatchEvent(new CustomEvent('lastwall:cardplay', {
+      detail: { index, x, y }
+    }));
+  };
+
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!isTouchPointer(event)) return;
+      document.documentElement.classList.add('lw-touch');
+      const target = event.target;
+      const canvas = shared.canvas || document.querySelector('#battlefield');
+      const cardEl = target && target.closest ? target.closest('.card') : null;
+
+      if (cardEl) {
+        // 按住卡牌：进入拖拽（也会 preventDefault 阻止页面滚动 / 长按菜单）。
+        event.preventDefault();
+        const index = Number(cardEl.dataset.index);
+        if (!Number.isFinite(index)) return;
+        const source = shared.handSource || [];
+        shared.touch.pointerId = event.pointerId;
+        shared.touch.startX = event.clientX;
+        shared.touch.startY = event.clientY;
+        shared.touch.moved = false;
+        shared.drag.active = true;
+        shared.drag.index = index;
+        shared.drag.card = source[index] || null;
+        shared.drag.x = 0;
+        shared.drag.y = 0;
+        shared.drag.overCanvas = false;
+        document.body.classList.add('lw-dragging');
+        if (canvas) canvas.classList.add('lw-drop-target');
+        return;
+      }
+
+      // 已选中卡牌时轻点战场 → 直接在那个位置出牌。
+      if (canvas && target === canvas && shared.selectedIndex !== null) {
+        const rect = canvas.getBoundingClientRect();
+        if (!pointInsideRect(rect, event.clientX, event.clientY)) return;
+        event.preventDefault();
+        dispatchCardPlay(shared.selectedIndex, event.clientX, event.clientY);
+      }
+    },
+    { capture: true, passive: false }
+  );
+
+  document.addEventListener(
+    'pointermove',
+    (event) => {
+      if (shared.touch.pointerId !== event.pointerId) return;
+      const dx = event.clientX - shared.touch.startX;
+      const dy = event.clientY - shared.touch.startY;
+      if (!shared.touch.moved && Math.hypot(dx, dy) > 8) {
+        shared.touch.moved = true;
+        // 从「选中态」改为拖拽时，把旧的选中高亮清掉，免得两张牌同时亮着。
+        clearSelection();
+      }
+      const canvas = shared.canvas || document.querySelector('#battlefield');
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (shared.drag.active && pointInsideRect(rect, event.clientX, event.clientY)) {
+        const p = clientToCanvas(event.clientX, event.clientY);
+        shared.drag.x = p.x;
+        shared.drag.y = p.y;
+        shared.drag.overCanvas = true;
+        canvas.classList.add('lw-drop-hover');
+      } else {
+        shared.drag.overCanvas = false;
+        canvas.classList.remove('lw-drop-hover');
+      }
+    },
+    true
+  );
+
+  const onTouchEnd = (event) => {
+    if (shared.touch.pointerId !== event.pointerId) return;
+    const index = shared.drag.index;
+    const moved = shared.touch.moved;
+    const canvas = shared.canvas || document.querySelector('#battlefield');
+    const rect = canvas ? canvas.getBoundingClientRect() : null;
+    const overCanvas = !!rect && shared.drag.active && pointInsideRect(rect, event.clientX, event.clientY);
+    resetTouchVisual();
+    if (event.type === 'pointercancel') return;
+
+    if (!moved) {
+      // 只是轻点卡牌：选中 / 再点取消。
+      if (index === null || index === undefined) return;
+      if (shared.selectedIndex === index) {
+        clearSelection();
+        return;
+      }
+      clearSelection();
+      shared.selectedIndex = index;
+      const el = shared.handCards ? shared.handCards[index] : null;
+      if (el) el.classList.add('is-selected');
+      document.body.classList.add('lw-selected-card');
+      return;
+    }
+
+    if (overCanvas && index !== null && index !== undefined) {
+      dispatchCardPlay(index, event.clientX, event.clientY);
+    }
+  };
+  document.addEventListener('pointerup', onTouchEnd, true);
+  document.addEventListener('pointercancel', onTouchEnd, true);
 
   const onMove = (event) => {
     const canvas = shared.canvas || document.querySelector('#battlefield');
@@ -2196,7 +2370,11 @@ function installGlobalListeners() {
     shared.selectedTowerKey = null;
     shared.panelHit = null;
     shared.overlayLatch = null;
+    clearSelection();
     shared.drag.active = false;
+    shared.touch.pointerId = null;
+    shared.touch.moved = false;
+    shared.touch.lastPlayAt = 0;
     document.body.classList.remove('lw-dragging', 'lw-gameover');
     const canvas = shared.canvas || document.querySelector('#battlefield');
     if (canvas) canvas.classList.remove('lw-drop-target', 'lw-drop-hover');
@@ -2268,11 +2446,19 @@ function createAudio() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return null;
   try {
-    const ctx = new Ctx();
+    // 手机浏览器（尤其 iOS Safari）希望小延迟：有 latencyHint 就传，老浏览器退回无参构造。
+    let ctx;
+    try {
+      ctx = new Ctx({ latencyHint: 'interactive' });
+    } catch (errOpt) {
+      ctx = new Ctx();
+    }
     const master = ctx.createGain();
-    master.gain.value = 0.5;
+    // 手机外放偏小，触屏设备稍微抬一点总音量。
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    master.gain.value = coarse ? 0.62 : 0.5;
     master.connect(ctx.destination);
-    return { ctx, master, last: {} };
+    return { ctx, master, last: {}, baseGain: coarse ? 0.62 : 0.5 };
   } catch (err) {
     return null;
   }
@@ -2392,7 +2578,7 @@ function toggleMute() {
   }
   if (shared.audio) {
     try {
-      shared.audio.master.gain.value = shared.muted ? 0 : 0.5;
+      shared.audio.master.gain.value = shared.muted ? 0 : (shared.audio.baseGain || 0.5);
     } catch (err) {
       /* ignore */
     }
@@ -2425,23 +2611,36 @@ function ensureAudioButton() {
   });
   app.appendChild(btn);
 
-  const unlock = () => {
-    unlockAudio();
-    document.removeEventListener('pointerdown', unlock, true);
-    document.removeEventListener('keydown', unlock, true);
-  };
-  document.addEventListener('pointerdown', unlock, true);
-  document.addEventListener('keydown', unlock, true);
+  // 手机端音频策略：AudioContext 必须在用户手势里创建 / 恢复。
+  // 不能只解锁一次——切后台、锁屏、接电话后 iOS / Android 会把 ctx 挂起（suspended / interrupted），
+  // 所以每次触摸 / 点击都顺手尝试 resume，成本极低。
+  const unlock = () => unlockAudio();
+  document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+  document.addEventListener('touchstart', unlock, { capture: true, passive: true });
+  document.addEventListener('touchend', unlock, { capture: true, passive: true });
+  document.addEventListener('click', unlock, { capture: true, passive: true });
+  document.addEventListener('keydown', unlock, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && shared.audio && shared.audio.ctx.state !== 'running') {
+      shared.audio.ctx.resume().catch(() => {});
+    }
+  });
 }
 
 function unlockAudio() {
   if (!shared.audio) shared.audio = createAudio();
   const a = shared.audio;
   if (!a) return;
-  if (a.ctx.state === 'suspended') {
-    a.ctx.resume().catch(() => {});
+  // running 以外（suspended / interrupted）都尝试恢复
+  if (a.ctx.state !== 'running') {
+    try {
+      const p = a.ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (err) {
+      /* 某些旧内核调用 resume 会抛错，忽略即可 */
+    }
   }
-  a.master.gain.value = shared.muted ? 0 : 0.5;
+  a.master.gain.value = shared.muted ? 0 : (a.baseGain || 0.5);
 }
 
 /* ------------------------------------------------------------------ 对外接口 */

@@ -69,8 +69,8 @@
 | 7 | 冰冻激光塔 | `#93c5fd` | 细塔 + 冰晶聚能环 + 悬浮冰镜 |
 | 8 | 能量豆 | `#f3e98a` | 只做效果牌卡面：金色发光豆 + 闪电符文 |
 | 9 | 不稳定能量豆 | `#d98fe0` | 只做效果牌卡面：紫色裂豆 + 怒气眼 + 电弧 |
-| 10 | 毁灭激光 | `#f87171` | 黑曜尖碑 + 荆棘双角 + 红色湮灭之眼 |
-| 11 | 重机枪 | `#fbbf24` | 重装甲炮塔 + 双联粗管 + 弹药鼓 + 侧盾 |
+| 10 | 毁灭激光 | `#f87171` | 黑曜尖碑 + 荆棘双角 + 红色湮灭之眼 + 赤红聚能激光束 |
+| 11 | 重机枪 | `#fbbf24` | 重装甲炮塔 + 双联粗管 + 弹药鼓 + 侧盾 + 金色弹幕弹头 |
 
 **升级形态（每座可建造的塔都有 3 档，共 9×3=27 张塔图）**
 
@@ -80,10 +80,11 @@
 - `<key>` 取值：`arrow` `cannon` `ice` `machinegun` `artillery` `flamethrower` `ice-laser` `doom-laser` `heavy-machinegun`
 - `render.js` 里用 `TOWER_FORM_URLS['<configId>:<tier>']` 选择，tier 1 取 `-lv2`，tier 2 取 `-lv3`；图没加载出来会回落基础图，不会白塔。
 - **新卡面**：`card-machinegun.png` `card-artillery.png` `card-flamethrower.png` `card-ice-laser.png` `card-energy-bean.png` `card-volatile-bean.png` `card-doom-laser.png` `card-heavy-machinegun.png`（卡面里同样没有任何文字，名称/费用仍由 DOM/CSS 叠上去）。
+- **卡牌类型图标按功能区分**（`render.js` 的 `cardIcon`）：箭塔=准星 `target`、炮塔/火炮=炸弹 `bomb`、机枪=瞄准框 `crosshair`、喷火器=火焰 `flame`、冰冻激光塔=雪花 `snowflake`、毁灭激光=闪电 `zap`、重机枪=转速表 `gauge`、能量豆=闪电、不稳定能量豆=火焰；均取自 Lucide（ISC）。
 
 ## 2.0 渲染层接口与给其他 AI 的适配说明（2026-12-19）
 
-> 本次只改了 `src/render.js`、`src/style.css`、`assets/`（D 区）。其它模块的文件（`import x from` 等）一个字没改。下面几条是跨模块约定，合并/改动时请先看：
+> D 的 2.0 原提交只改了 `src/render.js`、`assets/`（D 区）；随后本分支合入了 B 的 `feature/mobile`（38d9855，`index.html`/`src/main.js`/`src/style.css` 的触屏与布局改动），并在冲突解决时把触屏出牌也接上了自动成行吸附。下面几条是跨模块约定，合并/改动时请先看：
 
 1. **升级入口在 D 侧 UI**：`render.js` 点击塔（`towerHitTest`）会显示升级面板，点「升级」按钮调用 `attemptTowerUpgrade()`：
    - 直接 `import { applyEffect } from './game.js'`，调 `applyEffect(game, 'upgradeTower', 0, {x: tower.x, y: tower.y})`（B 原有 API，未改公式）。
@@ -93,10 +94,10 @@
    - 拖拽预览会先吸附到最近合法格（`nearestBuildSlot`）；松手时 `render.js` 在 `document` 捕获阶段的 `drop` 里算好吸附坐标并直接调 `playCard(shared.lastCards, index, shared.lastGame, {x: snapped.x, y: snapped.y})`，原 `drop` 被 `stopImmediatePropagation` 拦住，**不会重复出牌**。
    - `main.js` 原 `canvas.addEventListener('drop', ...)` 保留：只处理未吸附的落点（非法落点/效果牌等）。**不要把它改成也在 document 捕获阶段 `drop` 上拦截**，否则会重复。
    - 若 B 最后改了 `game.js` 的地图/路径或阈值，请同步改 `BUILD_ROW_YS/COLS` 和 `BUILD_*` 常量（否则吸附格可能被 `placeTower` 拒绝）。
-3. **`feature/mobile` 分支也改了 `src/render.js` / `src/style.css`，且是基于旧 048e546 的**：合并时请把 mobile 的差异 rebase 到这次的新 `render.js/style.css` 上，**不要用旧版整文件覆盖**。特别：mobile 的触屏出牌 `dispatchCardPlay(index, clientX, clientY)` 目前没有走桌面 `drop` 捕获，需要在派发 `lastwall:cardplay` 前用同一套 `nearestBuildSlot` 把坐标吸附，或直接调 `playCard`，否则手机端没有“自动成行”。
+3. **mobile 已并入本分支**：`feature/mobile`（38d9855）对 `src/render.js` / `src/style.css` 的改动已与 D 2.0 手工解冲突合并——保留了触屏 `selectedIndex/touch`、Pointer Events、`lastwall:cardplay`、音效解锁/音量、竖横屏 CSS，同时保留 D 的升级/立绘/网格。触屏 `dispatchCardPlay(index, clientX, clientY)` 在派发 `lastwall:cardplay` 前，塔牌会用同一套 `nearestBuildSlot` 吸附并把 `x,y` 换成精确格点坐标。**不要再拿旧的 feature/mobile 分支整文件覆盖 `render.js/style.css`**；若以后改触屏出牌，请保持这个吸附。触屏点选卡牌→点战场、拖拽松手都已实测会吸附到 `(480,170)`。
 4. **`window.lastWall` / HUD 文字**：D 仍然不写 `#wall-hp/#wave-info/#energy-info` 的 textContent；升级按钮、塔面板、拖拽网格全部画在 canvas 上，没有新增 index.html 结构。若 A 之后改 `main.js` 的卡牌/波次逻辑，请保持 `lastwall:gameover/reset`、`window.lastWall.game` 的现有行为。
 5. **`TOWER_URLS` 的 key 是对 `tower.configId`（数字字符串 `"1"`…`"11"`）和中文名的兜底**：如果 C 以后改 `towers.json` 的 id 或塔名，请把新 id 加进 `TOWER_URLS`；`TOWER_COLORS` 同样是 `data/towers.json` 的镜像。
-6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js` 用带 `?v=20261219e` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
+6. 构建方面，`render.js` 现在直接 `import { applyEffect } from './game.js'`、`import { playCard } from './cards.js'`（无 `?v=` 查询）。当前 `main.js`（合并 mobile 后）用带 `?v=20261219g` 导入，构建时会把它们打进两份（无共享可变模块状态，功能正常）。若 A 想减小包体，可以把模块导入的 query 全部去掉/统一版本号，请同时保持 `window.lastWall` 不变。
 
 ## 图标
 

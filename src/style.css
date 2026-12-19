@@ -859,3 +859,381 @@ body.lw-dragging .card {
     right: 10px;
   }
 }
+
+/* ================================================================
+ * 手机端适配（B：音效 / 地图 / 卡牌摆放）
+ *   1) 触屏可玩：拖拽或「点选卡牌 → 点战场」两种出牌手势（逻辑在 render.js / main.js）
+ *   2) 地图：竖屏整宽铺满；横屏用「左地图 + 右手牌」双栏，画布按可用高度等比缩放
+ *   3) 手牌：竖屏 4 列并排一屏看完，不再横向滑动；触屏加大按钮与音效开关点按区域
+ * ================================================================ */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+.card {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 点选后的卡牌：金色描边 + 抬起，告诉玩家「已选中，去点战场」 */
+.card.is-selected {
+  border-color: var(--gold-hi);
+  box-shadow:
+    0 0 0 2px rgba(238, 210, 148, 0.55),
+    0 18px 32px rgba(6, 5, 12, 0.68);
+  transform: translateY(-6px);
+}
+
+body.lw-selected-card #battlefield {
+  border-color: rgba(238, 210, 148, 0.6);
+  box-shadow:
+    0 0 0 2px rgba(238, 210, 148, 0.22),
+    0 0 34px rgba(238, 210, 148, 0.14),
+    0 18px 44px rgba(6, 5, 12, 0.6);
+}
+
+/* 触屏设备没有 hover，避免点按后卡牌「粘」在悬停抬起态 */
+@media (hover: none) {
+  .card:hover {
+    transform: none;
+    border-color: #46425c;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 22px rgba(6, 5, 12, 0.5);
+  }
+
+  .card.is-selected:hover {
+    transform: translateY(-6px);
+    border-color: var(--gold-hi);
+  }
+}
+
+/* 触屏：按钮 / 音效开关按移动端最小可点击尺寸（≥40px）来 */
+@media (pointer: coarse) {
+  #hud button {
+    min-height: 42px;
+  }
+
+  .lw-audio {
+    width: 42px;
+    height: 42px;
+    top: 10px;
+    right: 10px;
+  }
+
+  .lw-audio svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* ---------------------------------------------------------------- 竖屏手机 */
+@media (max-width: 560px) {
+  #app {
+    max-width: none;
+    padding: 10px max(8px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  #hud {
+    gap: 5px;
+    margin-bottom: 8px;
+    padding-right: 48px; /* 给右上角音效按钮让位 */
+  }
+
+  #wall-hp,
+  #wave-info,
+  #energy-info {
+    flex: 1 1 30%;
+    height: 36px;
+    padding: 0 6px;
+    font-size: 11px;
+    letter-spacing: 0;
+    justify-content: center;
+    border-radius: 9px;
+  }
+
+  #wall-hp {
+    padding-left: 24px;
+  }
+
+  #wall-hp::before {
+    left: 8px;
+    width: 11px;
+    height: 13px;
+  }
+
+  #energy-info {
+    padding-left: 22px;
+  }
+
+  #energy-info::before {
+    left: 8px;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+  }
+
+  #hud button {
+    flex: 1 1 auto;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 6px;
+    font-size: 12px;
+    border-radius: 9px;
+  }
+
+  #battlefield {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 10px;
+  }
+
+  /* 手牌 4 列并排：一屏看全 4 张牌，不用左右滑 */
+  #hand {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    min-height: 0;
+    margin-top: 8px;
+    padding: 2px 0 0;
+    overflow: visible;
+  }
+
+  #hand[data-count="0"]::after {
+    content: "手牌区";
+    position: static;
+    grid-column: 1 / -1;
+    min-height: 96px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    border: 1px dashed var(--line);
+    color: var(--text-mute);
+    font-size: 12px;
+  }
+
+  .card {
+    flex: none;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    min-height: 104px;
+    border-radius: 10px;
+  }
+
+  .card-art {
+    aspect-ratio: 1 / 1;
+  }
+
+  .card-cost {
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    font-size: 11px;
+    border-width: 1.5px;
+  }
+
+  .card-body {
+    padding: 4px 3px 5px;
+    gap: 0;
+  }
+
+  .card-name {
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    text-overflow: clip;
+    text-align: center;
+    min-height: 2.5em;
+  }
+
+  .card-desc,
+  .card-type {
+    display: none;
+  }
+
+  .hand-hint {
+    display: none;
+  }
+
+  .lw-audio {
+    top: 10px;
+    right: 8px;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---------------------------------------------------------------- 横屏手机（矮屏） */
+@media (orientation: landscape) and (max-height: 560px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  #app {
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 170px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+
+  #hud {
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-bottom: 0;
+    padding-right: 48px;
+  }
+
+  #wall-hp,
+  #wave-info,
+  #energy-info {
+    flex: 0 1 auto;
+    height: 38px;
+    padding: 0 10px;
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+
+  #wall-hp {
+    padding-left: 26px;
+  }
+
+  #wall-hp::before {
+    left: 9px;
+    width: 11px;
+    height: 13px;
+  }
+
+  #energy-info {
+    padding-left: 24px;
+  }
+
+  #energy-info::before {
+    left: 9px;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+  }
+
+  #hud button {
+    flex: 0 0 auto;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  #battlefield {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: center;
+    align-self: center;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 800 / 480;
+    border-radius: 10px;
+  }
+
+  /* 右侧竖向手牌栏：4 张卡纵向排开，不遮地图 */
+  #hand {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-height: 0;
+    margin-top: 0;
+    padding: 0 2px 0 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  #hand[data-count="0"]::after {
+    content: "手牌区";
+    position: static;
+    min-height: 80px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    border: 1px dashed var(--line);
+    color: var(--text-mute);
+    font-size: 12px;
+  }
+
+  .card {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    min-height: 44px; /* 触屏最小点按高度 */
+    flex-direction: row;
+    align-items: center;
+    border-radius: 9px;
+  }
+
+  .card-art {
+    display: none;
+  }
+
+  .card-cost {
+    position: static;
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    margin-left: 6px;
+    font-size: 12px;
+  }
+
+  .card-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 6px;
+    gap: 0;
+  }
+
+  .card-name {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .card-desc,
+  .card-type,
+  .hand-hint {
+    display: none;
+  }
+
+  .lw-audio {
+    top: 4px;
+    right: 8px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .lw-audio svg {
+    width: 18px;
+    height: 18px;
+  }
+}
