@@ -475,6 +475,8 @@ function createFx() {
     enemyPos: new Map(),
     towerCd: new Map(),
     towerLevel: new Map(),
+    towerHp: new Map(),
+    towerPos: new Map(),
     lastWallHp: null,
     lastStatus: '',
     wavePulse: 0
@@ -605,6 +607,7 @@ function normalizeState(game, cards) {
     towers: sanitizeList(g.towers),
     enemies: sanitizeList(g.enemies),
     projectiles: sanitizeList(g.projectiles),
+    enemyProjectiles: sanitizeList(g.enemyProjectiles),
     hand: sanitizeList(cs.hand),
     energy: Number.isFinite(cs.energy) ? cs.energy : 0,
     maxEnergy: Number.isFinite(cs.maxEnergy) && cs.maxEnergy > 0 ? cs.maxEnergy : 3
@@ -1159,6 +1162,28 @@ function drawTowers(ctx, state, fx, time) {
       ctx.fillText(label, lx + tw / 2, ly + 7.5);
       ctx.restore();
     }
+
+    // 塔血量：脚下 5 颗小方块（被打后变黄/变红，空了就移除塔）
+    const maxHpRaw = Number(tower.maxHp);
+    const maxHp = Number.isFinite(maxHpRaw) && maxHpRaw > 0 ? Math.min(10, Math.round(maxHpRaw)) : 5;
+    const hpRaw = Number(tower.hp);
+    const hp = Number.isFinite(hpRaw) ? Math.max(0, Math.min(maxHp, hpRaw)) : maxHp;
+    const pipW = 5;
+    const pipGap = 2;
+    const pipTotal = maxHp * pipW + (maxHp - 1) * pipGap;
+    const pipsX = x - pipTotal / 2;
+    const pipsY = y + 19;
+    ctx.save();
+    ctx.fillStyle = 'rgba(10,9,18,0.6)';
+    roundRect(ctx, pipsX - 3, pipsY - 2, pipTotal + 6, 9, 4);
+    ctx.fill();
+    const pipsColor = hp >= maxHp ? '#7ee787' : hp >= maxHp / 2 ? '#fbbf24' : '#f87171';
+    for (let i = 0; i < maxHp; i += 1) {
+      ctx.fillStyle = i < hp ? pipsColor : 'rgba(255,255,255,0.14)';
+      roundRect(ctx, pipsX + i * (pipW + pipGap), pipsY, pipW, 5, 1.5);
+      ctx.fill();
+    }
+    ctx.restore();
   });
 }
 
@@ -1191,6 +1216,8 @@ function drawTowerPanel(ctx, state, fx, time) {
   const name = String(tower.name || tower.configId || '塔');
   const dmg = Number.isFinite(Number(tower.damage)) ? Math.round(Number(tower.damage) * 10) / 10 : '—';
   const range = Number.isFinite(Number(tower.range)) ? Math.round(Number(tower.range)) : '—';
+  const hpMax = Number.isFinite(Number(tower.maxHp)) && Number(tower.maxHp) > 0 ? Math.round(Number(tower.maxHp)) : 5;
+  const hpNow = Number.isFinite(Number(tower.hp)) ? Math.max(0, Math.min(hpMax, Number(tower.hp))) : hpMax;
   const color = towerColor(tower);
 
   ctx.save();
@@ -1222,7 +1249,7 @@ function drawTowerPanel(ctx, state, fx, time) {
   ctx.textAlign = 'left';
   ctx.fillStyle = C.textDim;
   ctx.font = '600 11px "Microsoft YaHei", system-ui, sans-serif';
-  ctx.fillText(`伤害 ${dmg}   射程 ${range}   形态 ${lvl >= 2 ? '终极' : lvl === 1 ? '强化' : '基础'}`, x + 14, y + 36);
+  ctx.fillText(`伤害 ${dmg}   射程 ${range}   生命 ${hpNow}/${hpMax}`, x + 14, y + 36);
 
   // 升级按钮
   const btnFill = maxed
@@ -1265,6 +1292,12 @@ function enemyInfo(enemy) {
   return { size: 50, color: C.arrow };
 }
 
+function eliteColorOf(enemy) {
+  if (!enemy || !enemy.elite) return '';
+  if (typeof enemy.eliteColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(enemy.eliteColor)) return enemy.eliteColor;
+  return enemy.eliteKind === 'firebomber' ? '#fb923c' : '#fde68a';
+}
+
 function enemySpriteKeys(enemy) {
   const keys = [];
   const id = enemy.configId ?? enemy.id;
@@ -1292,6 +1325,25 @@ function drawEnemies(ctx, state, fx, time) {
     const hp = Number.isFinite(enemy.hp) ? enemy.hp : maxHp;
     const ratio = clamp(hp / maxHp, 0, 1);
     const slowed = enemy.slowUntil || enemy.slowed || enemy.slow;
+    const isElite = Boolean(enemy.elite);
+    const eliteColor = eliteColorOf(enemy);
+
+    // 精英怪：脚下金/橙色虚线光环 + 半透明光晕（和普通怪一眼区分）
+    if (isElite) {
+      ctx.save();
+      ctx.fillStyle = alpha(eliteColor, 0.12);
+      ctx.beginPath();
+      ctx.arc(x, y - size * 0.25, size * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = alpha(eliteColor, 0.72);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -time * 14;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 4, size * 0.46, size * 0.19, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 投影
     ctx.fillStyle = 'rgba(6,5,12,0.40)';
@@ -1334,6 +1386,21 @@ function drawEnemies(ctx, state, fx, time) {
         ctx.arc(x, y - size * 0.3, size * 0.3, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    // 精英标记：金色小星标 + 类型名（弓手射箭 / 术士扔小火球）
+    if (isElite) {
+      ctx.save();
+      ctx.font = '700 10px "Microsoft YaHei", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const tag = enemy.eliteKind === 'firebomber' ? '★ 精英·火' : '★ 精英·弓';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(12,10,20,0.9)';
+      ctx.strokeText(tag, x, y - size * 0.86 - 7);
+      ctx.fillStyle = eliteColor;
+      ctx.fillText(tag, x, y - size * 0.86 - 7);
       ctx.restore();
     }
 
@@ -1609,6 +1676,108 @@ function drawProjectiles(ctx, state, fx) {
       ctx.lineTo(-18, -3.2);
       ctx.moveTo(-12, 0);
       ctx.lineTo(-18, 3.2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+}
+
+// 敌方远程攻击的子弹（精英箭手 / 精英火术士）：和玩家塔的子弹分开画，颜色偏暗红/橙。
+function drawEnemyProjectiles(ctx, state, fx) {
+  const shots = state.enemyProjectiles || [];
+  if (shots.length === 0) return;
+  const now = Number.isFinite(fx.time) ? fx.time : 0;
+
+  shots.forEach((shot) => {
+    const x = Number.isFinite(shot.x) ? shot.x : 0;
+    const y = Number.isFinite(shot.y) ? shot.y : 0;
+    const tx = Number.isFinite(shot.targetX) ? shot.targetX : x;
+    const ty = Number.isFinite(shot.targetY) ? shot.targetY : y;
+    const ang = Math.atan2(ty - y, tx - x);
+    const kind = String(shot.kind || 'enemy-arrow').toLowerCase();
+    const color = typeof shot.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(shot.color)
+      ? shot.color
+      : (kind === 'fireball' ? '#fb923c' : '#fde68a');
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+
+    if (kind === 'fireball') {
+      // 小火球：橙色光晕 + 跳动火尾 + 亮黄色核心 + 火星
+      const pulse = 0.8 + 0.2 * Math.sin(now * 24 + x * 0.1 + y * 0.07);
+      const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 15);
+      glow.addColorStop(0, 'rgba(255,224,150,0.95)');
+      glow.addColorStop(0.45, alpha(color, 0.62));
+      glow.addColorStop(1, alpha(color, 0));
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = alpha(color, 0.58);
+      ctx.beginPath();
+      ctx.moveTo(-2, -5.2);
+      ctx.lineTo(-19 - pulse * 4, 0);
+      ctx.lineTo(-2, 5.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = alpha(color, 0.98);
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,207,120,0.98)';
+      ctx.beginPath();
+      ctx.arc(1 - pulse * 0.4, 0, 4.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,248,214,0.98)';
+      ctx.beginPath();
+      ctx.arc(1.5, -0.6, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(253,186,116,0.82)';
+      ctx.beginPath();
+      ctx.arc(-12 - pulse * 3, 3, 1.3, 0, Math.PI * 2);
+      ctx.arc(-10 - pulse * 2, -3, 1, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // 精英弓手的箭：金色尾光 + 暗红箭杆 + 铁色箭头 + 红色箭羽
+      const grad = ctx.createLinearGradient(-22, 0, 2, 0);
+      grad.addColorStop(0, alpha(color, 0));
+      grad.addColorStop(0.55, alpha(color, 0.7));
+      grad.addColorStop(1, '#ffe4a8');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-22, 0);
+      ctx.lineTo(1, 0);
+      ctx.stroke();
+      ctx.fillStyle = alpha(color, 0.2);
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(4, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#fecaca';
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(3, -4);
+      ctx.lineTo(3, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(-15, -3.4);
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(-15, 3.4);
       ctx.stroke();
     }
     ctx.restore();
@@ -1990,8 +2159,10 @@ function detectChanges(fx, state, dt) {
   });
 
   // 塔开火：cooldown 被重置回高位 = 刚打出一发
+  const towerKeys = new Set();
   state.towers.forEach((tower) => {
     const key = keyOf(tower);
+    towerKeys.add(key);
     const cd = Number.isFinite(tower.cooldown) ? tower.cooldown : null;
     const prev = fx.towerCd.get(key);
     if (cd !== null && prev !== null && prev !== undefined) {
@@ -2022,7 +2193,35 @@ function detectChanges(fx, state, dt) {
       playSound('upgrade');
     }
     fx.towerLevel.set(key, lvl);
+
+    // 塔血量（2.1）：被打掉血 → 火花 + 飘字；血条与面板由 drawTowers / drawTowerPanel 画。
+    const maxHp = Number.isFinite(Number(tower.maxHp)) && Number(tower.maxHp) > 0 ? Number(tower.maxHp) : 5;
+    const hp = Number.isFinite(Number(tower.hp)) ? Number(tower.hp) : maxHp;
+    const prevHp = fx.towerHp.get(key);
+    if (prevHp !== undefined && hp < prevHp - 0.001) {
+      const tx = tower.x ?? 0;
+      const ty = tower.y ?? 0;
+      spawnSparks(fx, tx, ty - 22, '#ffd166', 8);
+      fx.floats.push({ x: tx, y: ty - 56, text: `-${Math.round((prevHp - hp) * 10) / 10}`, color: C.danger, size: 13, life: 0.9, max: 0.9 });
+    }
+    fx.towerHp.set(key, hp);
+    fx.towerPos.set(key, { x: tower.x ?? 0, y: tower.y ?? 0 });
   });
+
+  // 塔消失了（被精英怪的箭 / 火球打空，或被不稳定能量豆拆掉）：碎屑 + 「塔被摧毁」提示。
+  for (const key of Array.from(fx.towerHp.keys())) {
+    if (towerKeys.has(key)) continue;
+    const pos = fx.towerPos.get(key);
+    fx.towerHp.delete(key);
+    fx.towerPos.delete(key);
+    fx.towerCd.delete(key);
+    fx.towerLevel.delete(key);
+    if (!pos) continue;
+    spawnParticles(fx, pos.x, pos.y - 20, '#cbd5e1', 18);
+    spawnSparks(fx, pos.x, pos.y - 22, '#ffd166', 10);
+    fx.rings.push({ x: pos.x, y: pos.y - 12, r0: 6, r1: 42, life: 0.45, max: 0.45, color: 'rgba(248,113,113,0.9)' });
+    fx.floats.push({ x: pos.x, y: pos.y - 56, text: '塔被摧毁', color: C.danger, size: 13, life: 1.3, max: 1.3 });
+  }
 
   // 波次变化
   if (fx.wavePulse <= 0 && state.wave !== (fx.lastWave ?? state.wave)) {
@@ -2941,6 +3140,7 @@ export function render(renderer, game, cards) {
     // 城墙最后绘制：敌人走到终点时被墙体挡住，而不是浮在城墙之上。
     drawWall(ctx, state, fx, fx.time);
     drawProjectiles(ctx, state, fx);
+    drawEnemyProjectiles(ctx, state, fx);
     drawFx(ctx, fx);
     drawTowerPanel(ctx, state, fx, fx.time);
     drawGhost(ctx, state, fx.time);

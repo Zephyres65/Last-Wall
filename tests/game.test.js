@@ -101,8 +101,8 @@ test('enemies that reach the wall reduce wallHp and are removed', () => {
   }
   assert.ok(guard < 4000, '本波敌人应该能在限定时间内走完');
   assert.equal(game.enemies.length, 0);
-  // 第 1 波按规则只有小兵，每只漏怪扣 1 点城防
-  assert.equal(game.wallHp, Math.max(0, 20 - count));
+  // 第 1 波按规则只有小兵，每只漏怪扣 1 点城防；再加 1 只精英弓手射到城墙的 1 箭
+  assert.equal(game.wallHp, Math.max(0, 20 - count - 1));
 });
 
 test('wallHp never drops below 0 and status becomes lost', () => {
@@ -284,6 +284,124 @@ test('completing the last wave with wallHp remaining sets status to won', () => 
   updateGame(game, 0.05);
   assert.equal(game.status, 'won');
   assert.ok(game.wallHp > 0);
+});
+
+/* ---------------- 2.1：精英怪远程攻击 + 塔血量 5 ---------------- */
+
+const eliteTemplate = {
+  configId: 'grunt', name: '小兵', hp: 99999, maxHp: 99999, speed: 45, baseSpeed: 45,
+  progress: 1000, slowUntil: 0, reward: 1, leakDamage: 1, color: '#facc15',
+  elite: true, attackDamage: 1, attackCooldown: 0
+};
+
+test('every wave has exactly wave-number elites, alternating archers and firebombers, without adding extra enemies', () => {
+  for (let w = 1; w <= 10; w += 1) {
+    const game = createGame();
+    game.wave = w - 1;
+    startWave(game);
+    const all = [...game.enemies, ...game.spawnQueue];
+    const expectedTotal = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
+    const elites = all.filter((e) => e.elite);
+    assert.equal(all.length, expectedTotal, `第 ${w} 波总怪数不变`);
+    assert.equal(elites.length, w, `第 ${w} 波应有 ${w} 只精英`);
+    const kinds = elites.map((e) => e.eliteKind);
+    assert.equal(kinds.filter((k) => k === 'archer').length, Math.ceil(w / 2));
+    assert.equal(kinds.filter((k) => k === 'firebomber').length, Math.floor(w / 2));
+  }
+});
+
+test('placed towers start with 5 HP and display fields', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '1', 400, 170), true);
+  const tower = game.towers[0];
+  assert.equal(tower.hp, 5);
+  assert.equal(tower.maxHp, 5);
+});
+
+test('elite archer only shoots a tower inside attack range and its arrow removes 1 tower HP', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '1', 400, 170), true);
+  const tower = game.towers[0];
+  game.status = 'running';
+  game.wave = 2;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  game.enemies = [{
+    ...eliteTemplate, id: 'elite-test', x: 400, y: 230, pathIndex: 2,
+    eliteKind: 'archer', attackRange: 110, attackInterval: 1.9, eliteColor: '#fde68a'
+  }];
+  updateGame(game, 0.05);
+  assert.equal(game.enemyProjectiles.length, 1, '射程内应射出一箭');
+  const shot = game.enemyProjectiles[0];
+  assert.equal(shot.kind, 'enemy-arrow');
+  assert.equal(shot.targetType, 'tower');
+  assert.equal(shot.targetId, tower.id);
+  simulate(game, 0.5);
+  assert.equal(tower.hp, 4, '命中后塔掉 1 点血（5→4）');
+});
+
+test('elite firebomber throws a small fireball; outside attack range it holds fire', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '1', 400, 170), true);
+  game.status = 'running';
+  game.wave = 3;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  game.enemies = [{
+    ...eliteTemplate, id: 'fire-test', x: 430, y: 230, pathIndex: 2,
+    eliteKind: 'firebomber', attackRange: 92, attackInterval: 2.3, eliteColor: '#fb923c'
+  }];
+  updateGame(game, 0.05);
+  assert.equal(game.enemyProjectiles.length, 1);
+  assert.equal(game.enemyProjectiles[0].kind, 'fireball');
+  assert.equal(game.enemyProjectiles[0].targetType, 'tower');
+
+  const far = createGame();
+  assert.equal(placeTower(far, '1', 400, 170), true);
+  far.status = 'running';
+  far.wave = 3;
+  far.elapsed = 100;
+  far.spawnQueue = [];
+  far.enemies = [{
+    ...eliteTemplate, id: 'far-test', x: 700, y: 110, pathIndex: 0,
+    eliteKind: 'archer', attackRange: 110, attackInterval: 1.9, eliteColor: '#fde68a'
+  }];
+  updateGame(far, 0.05);
+  assert.equal(far.enemyProjectiles.length, 0, '离塔超过程序设定范围时不能开火');
+});
+
+test('an elite archer in range of the wall shoots it even when no tower is nearby', () => {
+  const game = createGame();
+  game.status = 'running';
+  game.wave = 2;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  game.enemies = [{
+    ...eliteTemplate, id: 'wall-test', x: 200, y: 350, pathIndex: 4,
+    eliteKind: 'archer', attackRange: 110, attackInterval: 1.9, eliteColor: '#fde68a'
+  }];
+  updateGame(game, 0.05);
+  assert.equal(game.enemyProjectiles.length, 1);
+  assert.equal(game.enemyProjectiles[0].targetType, 'wall');
+  const before = game.wallHp;
+  simulate(game, 0.5);
+  assert.ok(game.wallHp < before, '箭飞到城墙后应扣城防');
+});
+
+test('a tower loses 5 HP to elite arrows and is removed once destroyed', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '1', 400, 170), true);
+  game.status = 'running';
+  game.wave = 5;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  game.enemies = [{
+    ...eliteTemplate, id: 'destroy-test', x: 400, y: 230, pathIndex: 2,
+    speed: 0, baseSpeed: 0, hp: 999999, maxHp: 999999, reward: 50,
+    eliteKind: 'archer', attackRange: 110, attackInterval: 1.9, eliteColor: '#fde68a'
+  }];
+  simulate(game, 10);
+  assert.equal(game.towers.length, 0, '5 点血被打完后塔应被移除');
 });
 
 test('UI helpers stay consistent: distanceToPath', () => {

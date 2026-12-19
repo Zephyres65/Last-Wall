@@ -69,6 +69,23 @@ const UPGRADE_RADIUS = 40;     // 修复工事：target 周围 40px 内找最近
 const UPGRADE_DAMAGE_MULT = 1.5;
 const UPGRADE_RANGE_BONUS = 20;
 
+// 塔的血量（2.1 新增）：被精英怪的远程攻击打空后，这座塔会从场上移除。
+const TOWER_MAX_HP = 5;
+
+// 精英怪（2.1 新增）：每波会从该波出生队列里挑出「波数」只精英（第 1 波 1 只，之后每波 +1）。
+// 精英会在自己的攻击范围内远程攻击「最近的塔或城墙」；范围是硬限制，不在范围里不会开火。
+// 精英基础血量/速度/赏金沿用原敌人配置，不额外增加波次总怪数（只替换部分敌人的身份）。
+const ELITE_PROFILES = {
+  archer: {
+    kind: 'archer', label: '精英弓手', range: 110, interval: 1.9, damage: 1,
+    shotSpeed: 300, shotKind: 'enemy-arrow', color: '#fde68a', firstDelay: 0.5
+  },
+  firebomber: {
+    kind: 'firebomber', label: '精英火术士', range: 92, interval: 2.3, damage: 1,
+    shotSpeed: 190, shotKind: 'fireball', color: '#fb923c', firstDelay: 0.6
+  }
+};
+
 // 子弹飞行速度（像素/秒）。ctr2333 的 11 种塔按 projectile 字段归类：
 //   arrow 单体 / cannon 范围 / ice 减速 / beam 穿透直线 / cone 扇形灼烧 /
 //   barrage 弹幕 / hitscan 瞬发。未知类型回落到 arrow。
@@ -166,6 +183,8 @@ export function createGame() {
     towers: [],
     enemies: [],
     projectiles: [],
+    // 敌人（精英怪）打出的箭矢 / 小火球；与塔的 projectiles 分开存，互不干扰。
+    enemyProjectiles: [],
     status: 'ready',
     elapsed: 0,
     // —— 战斗核心自用的追加字段 ——
@@ -209,6 +228,20 @@ export function startWave(game) {
     }
   }
   queue.sort((a, b) => a.at - b.at);
+
+  // 2.1 精英怪：数量 = 当前波数（第 1 波 1 只，之后每波 +1），从本波队列里均匀挑，
+  // 不改变本波总怪数。弓手与火术士交替：弓手射箭，火术士扔小火球。
+  const eliteCount = Math.min(queue.length, Math.max(1, Math.floor(Number(game.wave) || 1)));
+  const used = new Set();
+  for (let e = 0; e < eliteCount; e += 1) {
+    let idx = Math.min(queue.length - 1, Math.floor(((e + 1) * queue.length) / (eliteCount + 1)));
+    while (used.has(idx) && idx < queue.length - 1) idx += 1;
+    used.add(idx);
+    const item = queue[idx];
+    if (!item) continue;
+    item.elite = true;
+    item.eliteKind = e % 2 === 0 ? 'archer' : 'firebomber';
+  }
   game.spawnQueue = queue;
 
   // 立刻把「出生时刻已到」的敌人（即每种的第一只）放进场上：
@@ -221,16 +254,17 @@ function spawnDueEnemies(game) {
   if (!Array.isArray(queue) || queue.length === 0) return;
   while (queue.length > 0 && queue[0].at <= game.elapsed + 1e-9) {
     const item = queue.shift();
-    spawnEnemy(game, item.configId);
+    spawnEnemy(game, item.configId, Boolean(item.elite), item.eliteKind);
   }
 }
 
-function spawnEnemy(game, configId) {
+function spawnEnemy(game, configId, elite = false, eliteKind = '') {
   const cfg = enemyConfigs.get(String(configId));
   if (!cfg) return null;
   const start = game.path[0];
   const hp = Math.max(1, Number(cfg.hp) || 1);
   const speed = Math.max(0, Number(cfg.speed) || 0);
+  const eliteProfile = elite ? (ELITE_PROFILES[eliteKind] || ELITE_PROFILES.archer) : null;
   const enemy = {
     id: `e${game.nextIds.enemy}`,
     configId: String(cfg.id),
@@ -248,6 +282,18 @@ function spawnEnemy(game, configId) {
     leakDamage: Math.max(1, Number(cfg.leakDamage ?? LEAK_DAMAGE[String(cfg.id)] ?? 1)),
     color: cfg.color
   };
+  if (eliteProfile) {
+    enemy.elite = true;
+    enemy.eliteKind = eliteProfile.kind;
+    enemy.attackRange = eliteProfile.range;
+    enemy.attackInterval = eliteProfile.interval;
+    enemy.attackDamage = eliteProfile.damage;
+    enemy.attackCooldown = eliteProfile.firstDelay;
+    enemy.eliteLabel = eliteProfile.label;
+    enemy.eliteColor = eliteProfile.color;
+  } else {
+    enemy.elite = false;
+  }
   game.nextIds.enemy += 1;
   game.enemies.push(enemy);
   return enemy;
@@ -267,6 +313,7 @@ export function updateGame(game, dt) {
   if (game.status === 'won' || game.status === 'lost') return;
 
   game.spawnQueue = Array.isArray(game.spawnQueue) ? game.spawnQueue : [];
+  game.enemyProjectiles = Array.isArray(game.enemyProjectiles) ? game.enemyProjectiles : [];
   if (!game.buffs) game.buffs = { hasteUntil: 0 };
   if (!game.nextIds) game.nextIds = { tower: 1, enemy: 1 };
 
@@ -283,6 +330,15 @@ export function updateGame(game, dt) {
   updateEnemies(game, dt);
 
   // 3. 城墙被突破就直接判负，不再让塔开火
+  if (game.wallHp <= 0) {
+    game.wallHp = 0;
+    game.status = 'lost';
+    return;
+  }
+
+  // 3.5 精英怪的远程攻击：先结算冷却并出箭/火球，再飞向塔或城墙。
+  updateEnemyAttacks(game, dt);
+  updateEnemyProjectiles(game, dt);
   if (game.wallHp <= 0) {
     game.wallHp = 0;
     game.status = 'lost';
@@ -381,6 +437,131 @@ function updateEnemies(game, dt) {
   }
 
   game.enemies = keep;
+}
+
+/* ------------------------------ 精英怪：远程攻击 ------------------------------ */
+
+/** 城墙的受击点，与 render.js 的 wallMetrics（x = last.x - 44，y = last.y）保持一致。 */
+function wallTargetPoint(path) {
+  const last = path[path.length - 1];
+  return {
+    x: Math.max(24, Math.min(FIELD_WIDTH - 30, last.x - 44)),
+    y: last.y - 16
+  };
+}
+
+/**
+ * 精英怪的远程索敌：只在自己的攻击范围（attackRange）内找目标。
+ * 射程内同时有塔和城墙时，优先打「离自己最近」的那个；没有目标就停火等待。
+ */
+function findEliteTarget(game, enemy) {
+  const range = Number(enemy.attackRange) || 0;
+  if (!(range > 0)) return null;
+  let best = null;
+  let bestDist = Infinity;
+
+  for (const tower of game.towers || []) {
+    if (!tower || tower.hp <= 0) continue;
+    const tx = Number(tower.x) || 0;
+    const ty = Number(tower.y) || 0;
+    const dist = Math.hypot(tx - enemy.x, ty - enemy.y);
+    if (dist > range || dist >= bestDist) continue;
+    bestDist = dist;
+    best = { type: 'tower', id: tower.id, x: tx, y: ty - 18 };
+  }
+
+  if ((Number(game.wallHp) || 0) > 0 && Array.isArray(game.path) && game.path.length >= 2) {
+    const wall = wallTargetPoint(game.path);
+    const dist = Math.hypot(wall.x - enemy.x, wall.y - enemy.y);
+    if (dist <= range && dist < bestDist) {
+      bestDist = dist;
+      best = { type: 'wall', x: wall.x, y: wall.y };
+    }
+  }
+  return best;
+}
+
+/** 给塔扣血；血量为 0 时把这座塔从 game.towers 移除（返回是否被摧毁）。 */
+function applyTowerDamage(game, tower, amount) {
+  if (!tower) return false;
+  const maxHp = Number.isFinite(Number(tower.maxHp)) && Number(tower.maxHp) > 0
+    ? Number(tower.maxHp)
+    : TOWER_MAX_HP;
+  if (!Number.isFinite(Number(tower.hp))) tower.hp = maxHp;
+  tower.hp = Math.max(0, Number(tower.hp) - Math.max(0, Number(amount) || 0));
+  if (tower.hp > 0) return false;
+  const index = Array.isArray(game.towers) ? game.towers.indexOf(tower) : -1;
+  if (index >= 0) game.towers.splice(index, 1);
+  return true;
+}
+
+/**
+ * 精英怪每帧：推进攻击冷却 → 冷却好了就在 attackRange 内找最近的塔/城墙 →
+ * 生成 enemyProjectiles（弓手 shotKind='enemy-arrow'，火术士 'fireball'）。
+ */
+function updateEnemyAttacks(game, dt) {
+  if (!Array.isArray(game.enemies) || !Array.isArray(game.enemyProjectiles)) return;
+  for (const enemy of game.enemies) {
+    if (!enemy || !enemy.elite || !(Number(enemy.hp) > 0)) continue;
+    const profile = ELITE_PROFILES[enemy.eliteKind] || ELITE_PROFILES.archer;
+    let cd = Number(enemy.attackCooldown);
+    if (!Number.isFinite(cd)) cd = 0;
+    cd = Math.max(0, cd - dt);
+    enemy.attackCooldown = cd;
+    if (cd > 0) continue;
+
+    const target = findEliteTarget(game, enemy);
+    if (!target) {
+      enemy.attackCooldown = 0;
+      continue;
+    }
+    const damage = Number(enemy.attackDamage) > 0 ? Number(enemy.attackDamage) : profile.damage;
+    game.enemyProjectiles.push({
+      x: Number(enemy.x) || 0,
+      y: (Number(enemy.y) || 0) - 14,
+      targetX: target.x,
+      targetY: target.y,
+      speed: profile.shotSpeed,
+      damage,
+      kind: profile.shotKind,
+      targetType: target.type,
+      targetId: target.type === 'tower' ? target.id : null,
+      sourceId: enemy.id,
+      eliteKind: profile.kind,
+      color: enemy.eliteColor || profile.color
+    });
+    const interval = Number(enemy.attackInterval) > 0 ? Number(enemy.attackInterval) : profile.interval;
+    enemy.attackCooldown = interval;
+    enemy.attackFlashUntil = game.elapsed + 0.25;
+  }
+}
+
+function updateEnemyProjectiles(game, dt) {
+  const list = Array.isArray(game.enemyProjectiles) ? game.enemyProjectiles : [];
+  if (list.length === 0) return;
+  const keep = [];
+  for (const shot of list) {
+    const tx = Number.isFinite(shot.targetX) ? shot.targetX : shot.x;
+    const ty = Number.isFinite(shot.targetY) ? shot.targetY : shot.y;
+    const dx = tx - shot.x;
+    const dy = ty - shot.y;
+    const dist = Math.hypot(dx, dy);
+    const step = Math.max(40, Number(shot.speed) || 180) * dt;
+    if (dist > step && dist > 1e-6) {
+      shot.x += (dx / dist) * step;
+      shot.y += (dy / dist) * step;
+      keep.push(shot);
+      continue;
+    }
+    const damage = Math.max(0, Number(shot.damage) || 0);
+    if (shot.targetType === 'tower') {
+      const tower = (game.towers || []).find((t) => t.id === shot.targetId);
+      if (tower) applyTowerDamage(game, tower, damage);
+    } else if (shot.targetType === 'wall') {
+      game.wallHp = Math.max(0, (Number(game.wallHp) || 0) - damage);
+    }
+  }
+  game.enemyProjectiles = keep;
 }
 
 /* ------------------------------ 塔：索敌与开火 ------------------------------ */
@@ -717,6 +898,8 @@ export function placeTower(game, configId, x, y) {
     x,
     y,
     cooldown: 0,
+    hp: TOWER_MAX_HP,
+    maxHp: TOWER_MAX_HP,
     // 以下为追加字段：复制一份配置数值，升级只改塔对象本身
     kind,
     damage: Number(cfg.damage) || 0,
