@@ -19,6 +19,22 @@ const CARD_DEFS = Array.isArray(cardsData)
 // 每回合固定手牌数（与 main.js 的 refillHand 目标一致）。
 const HAND_SIZE = 4;
 
+// 测试版开关（2.9）：test.html 会设置 window.__LASTWALL_FREE_MODE__ = true，
+// 也可以用 ?free=1 打开。开启时所有卡牌直接解锁（不需要金币），供测试全部塔使用；
+// 正式入口 index.html 不设置，保持「高级卡需金币解锁」。
+const ALL_CARDS_FREE = (() => {
+  try {
+    if (typeof window === 'undefined') return false;
+    if (window.__LASTWALL_FREE_MODE__ === true) return true;
+    if (window.location && typeof window.location.search === 'string') {
+      return new URLSearchParams(window.location.search).get('free') === '1';
+    }
+  } catch (err) {
+    /* 非浏览器环境按正式版处理 */
+  }
+  return false;
+})();
+
 /** 当前毫秒时间（浏览器与 Node 都可用），用于点击去重。 */
 function nowMs() {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') return performance.now();
@@ -78,13 +94,18 @@ export function initCardSystem(game) {
   const state = {
     hand: [],
     // 抽牌堆只放「已解锁」的卡：高级卡未解锁前不会进手牌。
-    drawPile: shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c, null))),
+    // 测试版（test.html / ?free=1）例外：全部卡牌直接解锁，方便测试所有塔。
+    drawPile: ALL_CARDS_FREE
+      ? shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty'))
+      : shuffle(CARD_DEFS.filter((c) => c && c.type !== 'empty' && isAvailable(c, null))),
     discardPile: [],
     // A1：固定费用上限从 3 提到 4。
     energy: 4,
     maxEnergy: 4,
-    // 已解锁高级卡的 id 集合（开局为空，需在金币商店解锁）。
-    unlocked: new Set(),
+    // 已解锁高级卡的 id 集合（正式版开局为空，需在金币商店解锁；测试版全解锁）。
+    unlocked: ALL_CARDS_FREE
+      ? new Set(CARD_DEFS.filter((c) => c && c.id).map((c) => c.id))
+      : new Set(),
     // 任务 5：「提高等级」＝提高费用上限（maxEnergy），每级消耗递增金币。
     energyLevel: 0
   };
