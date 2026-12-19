@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave } from './game.js?v=20261219';
-import { initCardSystem, drawCard, playCard } from './cards.js?v=20261219';
-import { initRenderer, render } from './render.js?v=20261219';
+import { createGame, updateGame, startWave } from './game.js?v=20261219b';
+import { initCardSystem, drawCard, playCard } from './cards.js?v=20261219b';
+import { initRenderer, render } from './render.js?v=20261219b';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -10,7 +10,7 @@ const dom = {
   wallHp: $('#wall-hp'),
   waveInfo: $('#wave-info'),
   energyInfo: $('#energy-info'),
-  nextWave: $('#next-wave'),
+  speedToggle: $('#speed-toggle'),
   pause: $('#toggle-pause'),
   restart: $('#restart'),
   hand: $('#hand')
@@ -27,6 +27,13 @@ let frameId = 0;
 let waveStartedAt = 0;
 let gameOverReported = false;
 const loggedErrors = new Set();
+
+// 自动下一波：波次清空后进入 intermission 倒计时（游戏内秒），到点自动开下一波。
+const INTERMISSION_SECONDS = 6;
+let intermission = INTERMISSION_SECONDS;
+// 游戏速度：1x / 2x / 3x，只放大游戏时间流速，不改真实帧率。
+const SPEED_STEPS = [1, 2, 3];
+let speedIndex = 0;
 
 function normalize() {
   game.maxWallHp ??= 20;
@@ -71,9 +78,15 @@ function emitHud() {
   window.dispatchEvent(new CustomEvent('lastwall:hudchange', { detail }));
 
   dom.wallHp.textContent = `城墙 ${game.wallHp}/${game.maxWallHp}`;
-  dom.waveInfo.textContent = `第 ${game.wave} / ${game.maxWave} 波`;
+  // 波间倒计时显示「下一波 N 秒」，战斗中显示常规波次。
+  const inCountdown = game.status === 'ready' && intermission > 0 && !gameOverReported;
+  dom.waveInfo.textContent = inCountdown
+    ? `下一波 ${Math.ceil(intermission)} 秒`
+    : `第 ${game.wave} / ${game.maxWave} 波`;
   dom.energyInfo.textContent = `费用 ${cards.energy}`;
-  dom.nextWave.disabled = game.status === 'running' || game.status === 'won' || game.status === 'lost';
+  dom.speedToggle.textContent = `速度 ${SPEED_STEPS[speedIndex]}x`;
+  dom.speedToggle.classList.toggle('is-fast', SPEED_STEPS[speedIndex] > 1);
+  dom.speedToggle.disabled = game.status === 'won' || game.status === 'lost';
   dom.pause.disabled = game.status === 'won' || game.status === 'lost';
 }
 
@@ -104,16 +117,27 @@ function checkWaveComplete() {
   // 回合开始：费用补满至上限（规则文档要求，之前遗漏）
   cards.energy = cards.maxEnergy ?? 3;
   refillHand();
+  // 不再等玩家点按钮，进入倒计时自动开下一波。
+  intermission = INTERMISSION_SECONDS;
 }
 
 function loop(timestamp) {
-  const dt = Math.min((timestamp - lastTime) / 1000 || 0, 0.05);
+  const realDt = Math.min((timestamp - lastTime) / 1000 || 0, 0.05);
   lastTime = timestamp;
+  const dt = realDt * SPEED_STEPS[speedIndex];
   clock += dt;
 
   if (!paused && game.status !== 'won' && game.status !== 'lost') {
     safe('updateGame', updateGame, game, dt);
     checkWaveComplete();
+    // 波间倒计时同样受速度影响：加速时准备时间也更快结束。
+    if (game.status === 'ready' && intermission > 0 && !gameOverReported) {
+      intermission -= dt;
+      if (intermission <= 0) {
+        intermission = 0;
+        beginWave();
+      }
+    }
     reportGameOver();
   }
 
@@ -124,9 +148,21 @@ function loop(timestamp) {
 
 function beginWave() {
   if (game.status !== 'ready') return;
+  intermission = 0;
   safe('startWave', startWave, game);
   game.status = 'running';
   waveStartedAt = clock;
+}
+
+function cycleSpeed(step = null) {
+  if (step === null) {
+    speedIndex = (speedIndex + 1) % SPEED_STEPS.length;
+  } else {
+    speedIndex = Math.max(0, Math.min(SPEED_STEPS.length - 1, step));
+  }
+  window.dispatchEvent(new CustomEvent('lastwall:speedchange', {
+    detail: { speed: SPEED_STEPS[speedIndex] }
+  }));
 }
 
 function togglePause() {
@@ -144,6 +180,8 @@ function reset() {
   gameOverReported = false;
   clock = 0;
   waveStartedAt = 0;
+  intermission = INTERMISSION_SECONDS;
+  speedIndex = 0;
   dom.pause.textContent = '暂停';
   normalize();
   refillHand();
@@ -152,7 +190,7 @@ function reset() {
   frameId = requestAnimationFrame(loop);
 }
 
-dom.nextWave.addEventListener('click', beginWave);
+dom.speedToggle.addEventListener('click', () => cycleSpeed());
 dom.pause.addEventListener('click', togglePause);
 dom.restart.addEventListener('click', reset);
 
@@ -179,11 +217,18 @@ dom.canvas.addEventListener('drop', (event) => {
 });
 
 window.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
   if (event.code === 'Space') {
     event.preventDefault();
     togglePause();
-  } else if (event.key.toLowerCase() === 'r') {
+  } else if (key === 'r') {
     reset();
+  } else if (key === 'f') {
+    // F：循环切换 1x → 2x → 3x → 1x
+    cycleSpeed();
+  } else if (key === '1' || key === '2' || key === '3') {
+    // 数字键直接选速度
+    cycleSpeed(Number(key) - 1);
   }
 });
 
@@ -196,8 +241,11 @@ frameId = requestAnimationFrame(loop);
 window.lastWall = {
   get game() { return game; },
   get cards() { return cards; },
+  get speed() { return SPEED_STEPS[speedIndex]; },
+  get intermission() { return intermission; },
   reset,
-  beginWave
+  beginWave,
+  cycleSpeed
 };
 
-console.log('[最后一道墙] 集成层已就绪，等待 B/C/D 模块实现。');
+console.log('[最后一道墙] 集成层已就绪：波次自动开始，F/1/2/3 切换速度。');

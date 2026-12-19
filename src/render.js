@@ -677,9 +677,10 @@ function drawPortal(ctx, path, time) {
 
 function wallMetrics(path) {
   const last = path[path.length - 1];
-  const x = clamp(last.x, 60, W - 30);
+  // 城墙整体左移，避免高塔盖住上方通道；底部仍对齐路径终点。
+  const x = clamp(last.x - 44, 24, W - 30);
   const y = last.y;
-  return { x, y, top: y - 128, bottom: y + 96 };
+  return { x, y, top: y - 104, bottom: y + 72 };
 }
 
 function drawWall(ctx, state, fx, time) {
@@ -1987,9 +1988,10 @@ export function render(renderer, game, cards) {
     drawPath(ctx, state.path, fx.time);
     drawPathDetails(ctx, state.path, fx.time);
     drawPortal(ctx, state.path, fx.time);
-    drawWall(ctx, state, fx, fx.time);
     drawTowers(ctx, state, fx, fx.time);
     drawEnemies(ctx, state, fx, fx.time);
+    // 城墙最后绘制：敌人走到终点时被墙体挡住，而不是浮在城墙之上。
+    drawWall(ctx, state, fx, fx.time);
     drawProjectiles(ctx, state, fx);
     drawFx(ctx, fx);
     drawGhost(ctx, state, fx.time);

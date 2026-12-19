@@ -2,7 +2,7 @@
  *
  * 边界：
  *   - 只用 index.html 里已有的 ID / class（#hud / #wall-hp / #wave-info / #energy-info /
- *     #next-wave / #toggle-pause / #restart / #battlefield / #hand / .card）。
+ *     #speed-toggle / #toggle-pause / #restart / #battlefield / #hand / .card）。
  *   - HUD 的文字仍由 main.js 写 textContent；这里只给它们套外观，并把 --hp-ratio 等
  *     CSS 变量（render.js 每帧写入）映射成血条 / 圆点 / 进度条。
  *   - 运行时新增的元素统一 lw-* 前缀：.lw-audio、.lw-overlay、.hand-hint、.card-* 等。
@@ -223,16 +223,24 @@ body::before {
   outline-offset: 2px;
 }
 
-/* 「开始下一波」是主行动，给一点金色 */
-#next-wave {
+/* 「加速」是主行动，给一点金色 */
+#speed-toggle {
   border-color: rgba(214, 178, 106, 0.5);
   background: linear-gradient(180deg, #4a3f2e, #33291f);
   color: var(--gold-hi);
+  min-width: 76px;
 }
 
-#next-wave:hover:not(:disabled) {
+#speed-toggle:hover:not(:disabled) {
   background: linear-gradient(180deg, #5b4d36, #3d3223);
   box-shadow: 0 0 0 1px rgba(214, 178, 106, 0.28), 0 8px 18px rgba(214, 178, 106, 0.16);
+}
+
+/* 加速到 2x/3x 时用更亮的描边提示当前处于加速态 */
+#speed-toggle.is-fast {
+  border-color: rgba(214, 178, 106, 0.9);
+  color: #ffe6a8;
+  box-shadow: 0 0 0 1px rgba(214, 178, 106, 0.35), 0 0 16px rgba(214, 178, 106, 0.25);
 }
 
 /* 禁用态（main.js 依 game.status 设 disabled，这里负责长得像样） */
@@ -246,8 +254,8 @@ body::before {
   filter: grayscale(0.4);
 }
 
-body.lw-status-won #next-wave,
-body.lw-status-lost #next-wave {
+body.lw-status-won #speed-toggle,
+body.lw-status-lost #speed-toggle {
   opacity: 0.45;
 }
 
