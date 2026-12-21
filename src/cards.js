@@ -320,8 +320,10 @@ function ensureShop() {
       '.lw-shop-toggle:hover{background:rgba(214,178,106,.24);}',
       '.lw-shop-toggle.is-afford{border-color:rgba(238,210,148,.95);',
       'box-shadow:0 0 10px rgba(214,178,106,.45);}',
-      '.lw-shop-panel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);',
-      'width:min(300px,92vw);max-height:76vh;overflow:auto;',
+      // 电脑端：面板放在 #app（max-width:940px）右侧的留白里，不再盖住战场和手牌。
+      // 宽屏时 right 会自动把面板推到主内容区之外；窄屏时贴右边缘；手机端见下方媒体查询，仍居中。
+      '.lw-shop-panel{position:fixed;top:76px;left:auto;right:max(16px,calc((100vw - 1572px)/2));',
+      'transform:none;width:min(300px,calc(100vw - 32px));max-height:calc(100vh - 96px);overflow:auto;',
       'background:rgba(15,13,24,.98);border:1px solid rgba(214,178,106,.4);border-radius:10px;',
       'padding:12px;display:none;z-index:120;color:#e8e6f0;font:13px "Microsoft YaHei",system-ui,sans-serif;',
       'box-shadow:0 10px 34px rgba(0,0,0,.65);}',
@@ -340,7 +342,10 @@ function ensureShop() {
       '.lw-shop-item.is-unlocked{opacity:.4;cursor:default;pointer-events:none;}',
       '.lw-shop-item .lw-shop-buy{flex:0 0 auto;margin-left:8px;padding:2px 8px;border-radius:5px;',
       'background:rgba(214,178,106,.2);color:#eed294;border:1px solid rgba(214,178,106,.5);cursor:pointer;}',
-      '.lw-shop-item .lw-shop-buy:disabled{opacity:.5;cursor:not-allowed;}'
+      '.lw-shop-item .lw-shop-buy:disabled{opacity:.5;cursor:not-allowed;}',
+      // 手机 / 窄屏没有右侧留白，恢复居中浮层（保留原来的 76vh 限制）。
+      '@media(max-width:880px){.lw-shop-panel{top:50%;left:50%;right:auto;',
+      'transform:translate(-50%,-50%);max-height:76vh;}}'
     ].join('');
     document.head.appendChild(style);
   }
