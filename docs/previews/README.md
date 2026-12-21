@@ -11,6 +11,8 @@
 | `elites-overview.png` | 独立精英怪「精英弓手 / 精英火术士」专属立绘 |
 | `elite-attack.png` | 对局内精英弓手射箭、塔从 5→4 血的实际画面 |
 | `towers-contact.png` / `elites-contact.png` | 生成素材时的紧凑联络表（由脚本可再生成） |
+| `bosses-draft.png` | 五关 Boss 数值与形象草案 v0.2（按 20261221zf 新编成校准，**未写入游戏**） |
+| `bosses/*.png` | 五只 Boss 的透明底立绘草案（768×768，**未写入游戏**） |
 
 ## 可复现
 
@@ -21,6 +23,7 @@ python tools/art/make_art_v2.py        # 11 塔专属立绘 + 27 张三档形态
 python tools/art/make_elite_art.py     # enemy-elite-archer.png / enemy-elite-firebomber.png
 python tools/art/make_showcase.py      # 重新生成 docs/previews/towers-overview.png
 python tools/art/make_elite_showcase.py # 重新生成 docs/previews/elites-overview.png
+python tools/art/make_boss_art.py      # 重新生成 docs/previews/bosses/*.png + bosses-draft.png（草案）
 ```
 
 这些脚本只写 `assets/` 和 `docs/previews/`（路径都相对本仓库），不会动源码。
