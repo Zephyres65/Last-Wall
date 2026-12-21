@@ -55,6 +55,11 @@ const enemyRunnerUrl = asset('enemy-runner.png');
 const enemyBruteUrl = asset('enemy-brute.png');
 const enemyEliteArcherUrl = asset('enemy-elite-archer.png');
 const enemyEliteFirebomberUrl = asset('enemy-elite-firebomber.png');
+const bossIronhornUrl = asset('boss-1-ironhorn.png');
+const bossMagmaUrl = asset('boss-2-magma.png');
+const bossFrostUrl = asset('boss-3-frost.png');
+const bossThornrootUrl = asset('boss-4-thornroot.png');
+const bossVoidUrl = asset('boss-5-void.png');
 const cardArrowTowerUrl = asset('card-arrow-tower.png');
 const cardCannonTowerUrl = asset('card-cannon-tower.png');
 const cardIceTowerUrl = asset('card-ice-tower.png');
@@ -157,7 +162,18 @@ const ENEMY_URLS = {
   'elite-archer': enemyEliteArcherUrl,
   '精英弓手': enemyEliteArcherUrl,
   'elite-firebomber': enemyEliteFirebomberUrl,
-  '精英火术士': enemyEliteFirebomberUrl
+  '精英火术士': enemyEliteFirebomberUrl,
+  // 2.8 五关最终 Boss（每关第 5 波压轴追加）
+  'boss-ironhorn': bossIronhornUrl,
+  '铁角督军 · 霍恩': bossIronhornUrl,
+  'boss-magma': bossMagmaUrl,
+  '熔核巨像 · 炎骸': bossMagmaUrl,
+  'boss-frost': bossFrostUrl,
+  '霜冠女王 · 凛冬': bossFrostUrl,
+  'boss-thornroot': bossThornrootUrl,
+  '腐沼树王 · 棘冠': bossThornrootUrl,
+  'boss-void': bossVoidUrl,
+  '虚空君王 · 夜冕': bossVoidUrl
 };
 
 const CARD_URLS = {
@@ -495,7 +511,12 @@ function createFx() {
     towerPos: new Map(),
     lastWallHp: null,
     lastStatus: '',
-    wavePulse: 0
+    wavePulse: 0,
+    bossSeen: new Set(),
+    bossIntro: 0,
+    bossIntroName: '',
+    bossIntroColor: '#d6b26a',
+    bossIntroKind: ''
   };
 }
 
@@ -543,6 +564,7 @@ function stepFx(fx, dt) {
   fx.hurt = Math.max(0, fx.hurt - dt * 1.8);
   fx.heal = Math.max(0, fx.heal - dt * 1.6);
   fx.wavePulse = Math.max(0, fx.wavePulse - dt * 1.4);
+  fx.bossIntro = Math.max(0, fx.bossIntro - dt);
 
   for (let i = fx.particles.length - 1; i >= 0; i -= 1) {
     const p = fx.particles[i];
@@ -628,6 +650,8 @@ function normalizeState(game, cards) {
     enemies: sanitizeList(g.enemies),
     projectiles: sanitizeList(g.projectiles),
     enemyProjectiles: sanitizeList(g.enemyProjectiles),
+    bossEffects: sanitizeList(g.bossEffects),
+    elapsed: Number.isFinite(g.elapsed) ? g.elapsed : 0,
     hand: sanitizeList(cs.hand),
     energy: Number.isFinite(cs.energy) ? cs.energy : 0,
     maxEnergy: Number.isFinite(cs.maxEnergy) && cs.maxEnergy > 0 ? cs.maxEnergy : 3
@@ -1275,7 +1299,100 @@ function drawTowers(ctx, state, fx, time) {
       ctx.fill();
     }
     ctx.restore();
+    drawTowerDisableOverlay(ctx, tower, state, time);
   });
+}
+
+/**
+ * Boss 控制状态叠加：霜冠女王的「冰封」/ 腐沼树王的「根须缠绕」。
+ * 塔被控制期间不能攻击，但仍可被升级/回血；倒计时直接取 game.elapsed。
+ */
+function drawTowerDisableOverlay(ctx, tower, state, time) {
+  const x = Number.isFinite(tower.x) ? tower.x : 0;
+  const y = Number.isFinite(tower.y) ? tower.y : 0;
+  const now = Number.isFinite(state.elapsed) ? state.elapsed : 0;
+  const frozenLeft = Math.max(0, (Number(tower.frozenUntil) || 0) - now);
+  const rootedLeft = Math.max(0, (Number(tower.rootedUntil) || 0) - now);
+  if (frozenLeft <= 0 && rootedLeft <= 0) return;
+
+  ctx.save();
+  if (frozenLeft > 0) {
+    // 半透明冰壳 + 六角冰晶
+    ctx.fillStyle = 'rgba(147,197,253,0.20)';
+    roundRect(ctx, x - 27, y - 52, 54, 62, 9);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(191,232,255,0.85)';
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, x - 27, y - 52, 54, 62, 9);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(x, y - 23);
+    ctx.strokeStyle = 'rgba(224,247,255,0.9)';
+    ctx.lineWidth = 1.8;
+    for (let i = 0; i < 3; i += 1) {
+      const a = i * Math.PI / 3 + time * 0.25;
+      ctx.beginPath();
+      ctx.moveTo(-Math.cos(a) * 14, -Math.sin(a) * 14);
+      ctx.lineTo(Math.cos(a) * 14, Math.sin(a) * 14);
+      ctx.stroke();
+      for (const s of [-1, 1]) {
+        const bx = Math.cos(a) * 8 * s;
+        const by = Math.sin(a) * 8 * s;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(a + Math.PI / 2) * 4, by + Math.sin(a + Math.PI / 2) * 4);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.font = '700 11px "Microsoft YaHei", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(10,18,30,0.92)';
+    const label = `❄ 冰封 ${frozenLeft.toFixed(1)}s`;
+    ctx.strokeText(label, x, y - 60);
+    ctx.fillStyle = '#bfe8ff';
+    ctx.fillText(label, x, y - 60);
+  }
+  if (rootedLeft > 0) {
+    // 盘绕根须
+    ctx.strokeStyle = 'rgba(110,190,110,0.92)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i += 1) {
+      const off = i * 12 - 12;
+      ctx.beginPath();
+      ctx.moveTo(x - 27, y + 12 + off * 0.25);
+      ctx.bezierCurveTo(x - 16 + off, y + 38, x + 6 + off, y - 56, x + 28, y + 8 + off * 0.25);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(190,245,150,0.85)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 3; i += 1) {
+      const off = i * 12 - 12;
+      ctx.beginPath();
+      ctx.moveTo(x - 27, y + 11 + off * 0.25);
+      ctx.bezierCurveTo(x - 16 + off, y + 37, x + 6 + off, y - 55, x + 28, y + 7 + off * 0.25);
+      ctx.stroke();
+    }
+    for (const [lx, ly] of [[-20, -4], [8, -34], [23, 4]]) {
+      ctx.fillStyle = 'rgba(134,239,172,0.95)';
+      ctx.beginPath();
+      ctx.ellipse(x + lx, y + ly, 5, 2.6, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.font = '700 11px "Microsoft YaHei", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(8,18,12,0.92)';
+    const label = `根须 ${rootedLeft.toFixed(1)}s`;
+    ctx.strokeText(label, x, y - 60);
+    ctx.fillStyle = '#b9f28a';
+    ctx.fillText(label, x, y - 60);
+  }
+  ctx.restore();
 }
 
 /** 点击 / 悬停塔的命中范围：以立绘的中央块为准（底边 y 为落点）。 */
@@ -1376,6 +1493,13 @@ function drawTowerPanel(ctx, state, fx, time) {
 }
 
 function enemyInfo(enemy) {
+  if (enemy && enemy.boss) {
+    const colors = {
+      ironhorn: '#d6b26a', magma: '#fb923c', frost: '#93c5fd',
+      thornroot: '#86efac', void: '#e879f9'
+    };
+    return { size: 118, color: enemy.color || colors[enemy.bossKind] || C.danger };
+  }
   const id = String(enemy.configId ?? enemy.id ?? '');
   if (id.includes('elite-firebomber') || id.includes('精英火')) return { size: 56, color: '#fb923c' };
   if (id.includes('elite-archer') || id.includes('精英弓')) return { size: 56, color: '#fde68a' };
@@ -1419,7 +1543,13 @@ function drawEnemies(ctx, state, fx, time) {
     const ratio = clamp(hp / maxHp, 0, 1);
     const slowed = enemy.slowUntil || enemy.slowed || enemy.slow;
     const isElite = Boolean(enemy.elite);
+    const isBoss = Boolean(enemy.boss);
     const eliteColor = eliteColorOf(enemy);
+    const accent = isBoss ? info.color : eliteColor;
+    // Boss 立绘更高：顶部越界的关卡（如第 5 关 y=60 入口）把立绘顶部钉在画布内，
+    // 避免王冠 / 角 / 夜冕碎片在入场时被裁掉。
+    const spriteTop = isBoss ? Math.max(2, y + 14 - size) : y + 14 - size;
+    const shadowY = isBoss ? spriteTop + size - 10 : y + 6;
 
     // 精英怪：脚下金/橙色虚线光环 + 半透明光晕（和普通怪一眼区分）
     if (isElite) {
@@ -1438,14 +1568,59 @@ function drawEnemies(ctx, state, fx, time) {
       ctx.restore();
     }
 
+    // Boss：更大的主题色光环 + 旋转符文刻度（阶段越高圈层越多，和精英怪区分）。
+    if (isBoss) {
+      const pulse = 0.72 + 0.22 * Math.sin(time * 3.2 + x * 0.02);
+      ctx.save();
+      const grd = ctx.createRadialGradient(x, shadowY - 18, 4, x, shadowY - 18, size * 0.68);
+      grd.addColorStop(0, alpha(accent, 0.22));
+      grd.addColorStop(0.55, alpha(accent, 0.08));
+      grd.addColorStop(1, alpha(accent, 0));
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(x, shadowY - 18, size * 0.68, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = alpha(accent, 0.72 * pulse);
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 5]);
+      ctx.lineDashOffset = -time * 18;
+      ctx.beginPath();
+      ctx.ellipse(x, shadowY, size * 0.46, size * 0.18, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const rings = 1 + Math.max(0, Math.min(2, (Number(enemy.bossPhase) || 1) - 1));
+      for (let i = 1; i < rings; i += 1) {
+        ctx.strokeStyle = alpha(accent, 0.34 * pulse);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(x, shadowY, size * (0.46 + i * 0.1), size * (0.18 + i * 0.04), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // 12 点符文刻度
+      ctx.setLineDash([]);
+      ctx.strokeStyle = alpha(accent, 0.66);
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 8; i += 1) {
+        const a = time * 0.5 + i * Math.PI / 4;
+        const rx = size * 0.46;
+        const ry = size * 0.18;
+        const ox = Math.cos(a) * rx;
+        const oy = Math.sin(a) * ry;
+        ctx.beginPath();
+        ctx.moveTo(x + ox * 0.92, shadowY + oy * 0.92);
+        ctx.lineTo(x + ox * 1.04, shadowY + oy * 1.04);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 投影
     ctx.fillStyle = 'rgba(6,5,12,0.40)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 6, size * 0.32, size * 0.12, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, shadowY, size * 0.32, size * 0.12, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (img) {
-      ctx.drawImage(img, x - size / 2, y + 14 - size, size, size);
+      ctx.drawImage(img, x - size / 2, spriteTop, size, size);
     } else {
       ctx.fillStyle = info.color;
       ctx.beginPath();
@@ -1472,7 +1647,7 @@ function drawEnemies(ctx, state, fx, time) {
       ctx.globalAlpha = clamp(flash, 0, 1) * 0.75;
       ctx.globalCompositeOperation = 'lighter';
       if (img) {
-        ctx.drawImage(img, x - size / 2, y + 14 - size, size, size);
+        ctx.drawImage(img, x - size / 2, spriteTop, size, size);
       } else {
         ctx.fillStyle = '#fff';
         ctx.beginPath();
@@ -1498,7 +1673,8 @@ function drawEnemies(ctx, state, fx, time) {
     }
 
     // 血条
-    if (ratio < 0.999) {
+    // Boss 的血量由画布顶部的独立血条展示（见 drawBossBar），不重复画小血条。
+    if (ratio < 0.999 && !isBoss) {
       const bw = size * 0.66;
       const bx = x - bw / 2;
       const by = y - size * 0.86;
@@ -1795,6 +1971,7 @@ function drawEnemyProjectiles(ctx, state, fx) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(ang);
+    if (shot.bossShot) ctx.scale(1.38, 1.38);
 
     if (kind === 'fireball') {
       // 小火球：橙色光晕 + 跳动火尾 + 亮黄色核心 + 火星
@@ -1953,6 +2130,265 @@ function drawFx(ctx, fx) {
     ctx.fillText(f.text, f.x, f.y);
     ctx.restore();
   });
+}
+
+/* ------------------------------------------------------------------ Boss 特效与血条 */
+
+function bossColorOf(enemy, fallback = '#d6b26a') {
+  const raw = enemy && enemy.color;
+  return typeof raw === 'string' && /^#[0-9a-f]{3,8}$/i.test(raw) ? raw : fallback;
+}
+
+function bossStatusTag(enemy) {
+  if (!enemy || !enemy.boss) return '';
+  if (enemy.bossKind === 'void') return `第 ${Math.max(1, Number(enemy.bossPhase) || 1)} 相`;
+  if (enemy.bossEnraged) return '狂怒';
+  if (enemy.bossOverdrive) return '熔核过载';
+  if (enemy.bossKind === 'thornroot') return '腐生回复';
+  return '';
+}
+
+/** Boss 技能 / 阶段的地面冲击波、冰环、治疗波纹。 */
+function drawBossEffects(ctx, state, fx, time) {
+  const list = Array.isArray(state.bossEffects) ? state.bossEffects : [];
+  for (const e of list) {
+    const max = Number(e.max) > 0 ? Number(e.max) : 0.5;
+    const life = clamp(Number(e.life) || 0, 0, max);
+    const p = clamp(1 - life / max, 0, 1);
+    const fade = clamp(life / max, 0, 1);
+    const x = Number.isFinite(e.x) ? e.x : 0;
+    const y = Number.isFinite(e.y) ? e.y : 0;
+    const color = typeof e.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(e.color) ? e.color : '#d6b26a';
+    const r0 = Number(e.r0) || 6;
+    const r1 = Number(e.r1) || 38;
+    const radius = r0 + (r1 - r0) * clamp(p * 1.12, 0, 1);
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+    if (e.type === 'heal') {
+      ctx.strokeStyle = alpha('#86efac', 0.9);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#c8ffd6';
+      ctx.font = '700 13px "Microsoft YaHei", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('+8', x, y - 8 - p * 12);
+    } else {
+      const ellipseY = e.type === 'nova' ? 1 : 0.7;
+      // 主冲击环
+      ctx.strokeStyle = alpha(color, 0.9);
+      ctx.lineWidth = Math.max(1.2, 3.6 * (1 - p * 0.65));
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius, radius * ellipseY, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // 内侧细环
+      ctx.strokeStyle = alpha(color, 0.45);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius * 0.66, radius * 0.66 * ellipseY, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (e.type === 'nova') {
+        // 冰晶碎片四散
+        ctx.fillStyle = 'rgba(236,252,255,0.92)';
+        for (let i = 0; i < 10; i += 1) {
+          const a = i * Math.PI / 5 + 0.2;
+          const rr = radius * (0.35 + (i % 3) * 0.12);
+          const sx = x + Math.cos(a) * rr;
+          const sy = y + Math.sin(a) * rr * 0.72;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(a);
+          ctx.beginPath();
+          ctx.moveTo(-5, 0);
+          ctx.lineTo(0, -2.5);
+          ctx.lineTo(6, 0);
+          ctx.lineTo(0, 2.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      } else if (e.type === 'slam') {
+        // 战锤震地的尘屑
+        ctx.fillStyle = 'rgba(240,220,170,0.8)';
+        for (let i = 0; i < 6; i += 1) {
+          const a = i * Math.PI / 3 + p * 0.6;
+          const rr = radius * (0.72 + (i % 2) * 0.16);
+          ctx.beginPath();
+          ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.6 - p * 12, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (e.type === 'root') {
+        // 缠绕的绿色藤蔓弧线
+        ctx.strokeStyle = alpha('#86efac', 0.92);
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 3; i += 1) {
+          const a = i * Math.PI * 2 / 3 + p * 1.2;
+          ctx.beginPath();
+          ctx.arc(x, y, radius * 0.7, a, a + 1.2);
+          ctx.stroke();
+        }
+      }
+      if (e.label) {
+        ctx.font = '800 16px "Microsoft YaHei", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const lx = clamp(x, 110, W - 110);
+        const ly = Math.max(82, y - 34 - p * 16);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(10,8,18,0.94)';
+        ctx.strokeText(e.label, lx, ly);
+        ctx.fillStyle = color;
+        ctx.fillText(e.label, lx, ly);
+      }
+    }
+    ctx.restore();
+  }
+}
+
+/** 顶部 Boss 血条：名称、剩余血量、阶段标记；Boss 存活期间常驻。 */
+function drawBossBar(ctx, state, fx, time) {
+  const boss = (state.enemies || []).find((e) => e && e.boss && Number(e.hp) > 0);
+  if (!boss) return;
+  const accent = bossColorOf(boss, '#d6b26a');
+  const accentL = alpha(accent, 0.78);
+  const w = 372;
+  const h = 48;
+  const x = (W - w) / 2;
+  const y = 8;
+  const maxHp = Number(boss.maxHp) > 0 ? Number(boss.maxHp) : Number(boss.hp) || 1;
+  const hp = Math.max(0, Math.min(maxHp, Number(boss.hp) || 0));
+  const ratio = clamp(hp / maxHp, 0, 1);
+  const tag = bossStatusTag(boss);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = 'rgba(10,8,18,0.88)';
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = accentL;
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.stroke();
+  // 顶部主题色细线
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + 16, y + 1);
+  ctx.lineTo(x + w - 16, y + 1);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = '800 11px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillStyle = accent;
+  ctx.fillText('BOSS', x + 14, y + 17);
+  ctx.font = '700 14px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillStyle = '#f7f3ff';
+  ctx.fillText(String(boss.name || '关卡首领'), x + 54, y + 17.5);
+  if (tag) {
+    ctx.font = '700 11px "Microsoft YaHei", system-ui, sans-serif';
+    ctx.fillStyle = accentL;
+    ctx.fillText(`· ${tag}`, x + 162, y + 17.5);
+  }
+  ctx.font = '600 11px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#d9d2e8';
+  ctx.fillText(`${Math.ceil(hp)} / ${Math.ceil(maxHp)}`, x + w - 14, y + 17.5);
+
+  // 血条
+  const bx = x + 14;
+  const by = y + 28;
+  const bw = w - 28;
+  const bh = 10;
+  ctx.fillStyle = 'rgba(255,255,255,0.11)';
+  roundRect(ctx, bx, by, bw, bh, 5);
+  ctx.fill();
+  if (ratio > 0) {
+    const grd = ctx.createLinearGradient(bx, by, bx + bw, by);
+    grd.addColorStop(0, alpha(accent, 0.78));
+    grd.addColorStop(1, ratio > 0.35 ? '#fff0c8' : '#ffb4b4');
+    ctx.fillStyle = grd;
+    roundRect(ctx, bx, by, Math.max(4, bw * ratio), bh, 5);
+    ctx.fill();
+  }
+  // 虚空君王：66% / 33% 阶段刻度
+  if (boss.bossKind === 'void') {
+    for (const mark of [0.33, 0.66]) {
+      const mx = bx + bw * mark;
+      ctx.strokeStyle = 'rgba(12,9,22,0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(mx, by);
+      ctx.lineTo(mx, by + bh);
+      ctx.stroke();
+    }
+  }
+  // 极低血量脉冲
+  if (ratio <= 0.25) {
+    const pulse = 0.6 + 0.4 * Math.sin(time * 8);
+    ctx.strokeStyle = alpha('#ff9d9d', 0.5 + 0.4 * pulse);
+    ctx.lineWidth = 2;
+    roundRect(ctx, bx, by, bw, bh, 5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Boss 入场横幅：大名字 + 关底首领提示，淡入淡出 2.6 秒。 */
+function drawBossIntro(ctx, fx, time) {
+  const total = 2.6;
+  const remain = Number(fx.bossIntro) || 0;
+  if (remain <= 0.01) return;
+  const fade = Math.min(1, (total - remain) / 0.35, remain / 0.6);
+  if (fade <= 0) return;
+  const accent = typeof fx.bossIntroColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(fx.bossIntroColor)
+    ? fx.bossIntroColor : '#d6b26a';
+  const w = 560;
+  const h = 94;
+  const x = (W - w) / 2;
+  const y = 118;
+  ctx.save();
+  ctx.globalAlpha = clamp(fade, 0, 1);
+  ctx.fillStyle = 'rgba(9,7,17,0.86)';
+  roundRect(ctx, x, y, w, h, 14);
+  ctx.fill();
+  ctx.strokeStyle = alpha(accent, 0.82);
+  ctx.lineWidth = 2;
+  roundRect(ctx, x, y, w, h, 14);
+  ctx.stroke();
+  // 左右装饰线
+  ctx.strokeStyle = alpha(accent, 0.55);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + 28, y + 22);
+  ctx.lineTo(x + 118, y + 22);
+  ctx.moveTo(x + w - 118, y + 22);
+  ctx.lineTo(x + w - 28, y + 22);
+  ctx.stroke();
+  // 小标题
+  ctx.font = '700 11px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = accent;
+  const mark = `◆ 关底首领 · 第 ${Number(fx.lastWave) || 5} 波 ◆`;
+  ctx.fillText(mark, W / 2, y + 24);
+  // 名字
+  ctx.font = '800 32px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(6,5,12,0.9)';
+  ctx.strokeText(fx.bossIntroName || '关卡首领', W / 2, y + 58);
+  ctx.fillStyle = '#fbf7ff';
+  ctx.fillText(fx.bossIntroName || '关卡首领', W / 2, y + 58);
+  // 副标
+  ctx.font = '500 11px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillStyle = alpha(accent, 0.82);
+  ctx.fillText('最终防线告急 — 击败首领即可通过本关', W / 2, y + 82);
+  ctx.restore();
 }
 
 function drawCanvasHud(ctx, state, fx, time) {
@@ -2260,6 +2696,16 @@ function detectChanges(fx, state, dt) {
   state.enemies.forEach((enemy, index) => {
     const key = enemyKey(enemy, index);
     seen.add(key);
+    // Boss 首次出现：弹出入场横幅 + 屏幕轻震。
+    if (enemy.boss && !fx.bossSeen.has(key)) {
+      fx.bossSeen.add(key);
+      fx.bossIntro = 2.6;
+      fx.bossIntroName = enemy.name || '关卡首领';
+      fx.bossIntroColor = enemy.color || '#d6b26a';
+      fx.bossIntroKind = enemy.bossKind || '';
+      fx.shake = Math.max(fx.shake, 0.7);
+      playSound('wave');
+    }
     const hp = Number.isFinite(enemy.hp) ? enemy.hp : 0;
     const prev = fx.enemyHp.get(key);
     if (prev !== undefined && hp < prev - 0.01) {
@@ -2271,7 +2717,8 @@ function detectChanges(fx, state, dt) {
       x: enemy.x ?? 0,
       y: enemy.y ?? 0,
       color: enemyInfo(enemy).color,
-      size: enemyInfo(enemy).size
+      size: enemyInfo(enemy).size,
+      boss: Boolean(enemy.boss)
     });
   });
 
@@ -2287,10 +2734,20 @@ function detectChanges(fx, state, dt) {
     fx.enemyFlash.delete(key);
     const pos = fx.enemyPos.get(key);
     fx.enemyPos.delete(key);
-    if (!pos || wholeWaveCleared) return;
+    if (!pos || (wholeWaveCleared && !pos.boss)) return;
     spawnParticles(fx, pos.x, pos.y - pos.size * 0.3, pos.color, 14);
     spawnSparks(fx, pos.x, pos.y - pos.size * 0.3, '#fff6d8', 8);
     fx.rings.push({ x: pos.x, y: pos.y - 12, r0: 4, r1: 26, life: 0.3, max: 0.3, color: alpha(pos.color, 0.8) });
+    if (pos.boss) {
+      // 首领击破：更大的粒子 / 光环 + 震屏 + 飘字。
+      fx.shake = Math.max(fx.shake, 1.2);
+      spawnParticles(fx, pos.x, pos.y - pos.size * 0.3, pos.color, 28);
+      spawnSparks(fx, pos.x, pos.y - pos.size * 0.3, '#fff6d8', 22);
+      fx.rings.push({ x: pos.x, y: pos.y - 12, r0: 10, r1: 96, life: 0.75, max: 0.75, color: alpha(pos.color, 0.95) });
+      fx.rings.push({ x: pos.x, y: pos.y - 12, r0: 4, r1: 60, life: 0.55, max: 0.55, color: 'rgba(255,244,214,0.95)' });
+      fx.floats.push({ x: pos.x, y: pos.y - 70, text: '首领击破', color: C.goldL, size: 18, life: 1.8, max: 1.8 });
+      fx.bossIntro = 0;
+    }
     playSound('kill');
   });
 
@@ -3290,6 +3747,7 @@ export function render(renderer, game, cards) {
     drawProjectiles(ctx, state, fx);
     drawEnemyProjectiles(ctx, state, fx);
     drawFx(ctx, fx);
+    drawBossEffects(ctx, state, fx, fx.time);
     drawTowerPanel(ctx, state, fx, fx.time);
     drawGhost(ctx, state, fx.time);
 
@@ -3303,6 +3761,8 @@ export function render(renderer, game, cards) {
     }
 
     drawCanvasHud(ctx, state, fx, fx.time);
+    drawBossBar(ctx, state, fx, fx.time);
+    drawBossIntro(ctx, fx, fx.time);
     ctx.restore();
 
     syncHud(state);

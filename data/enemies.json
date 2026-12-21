@@ -3,5 +3,10 @@
   { "id": "runner", "name": "疾行者", "hp": 18, "speed": 80, "reward": 1, "color": "#fb923c" },
   { "id": "brute", "name": "重甲兵", "hp": 90, "speed": 28, "reward": 3, "color": "#a78bfa" },
   { "id": "elite-archer", "name": "精英弓手", "hp": 46, "speed": 40, "reward": 2, "leakDamage": 1, "color": "#fde68a", "elite": true, "eliteKind": "archer", "attackRange": 100, "attackInterval": 2.2, "attackDamage": 1, "shotSpeed": 300, "shotKind": "enemy-arrow" },
-  { "id": "elite-firebomber", "name": "精英火术士", "hp": 40, "speed": 40, "reward": 2, "leakDamage": 1, "color": "#fb923c", "elite": true, "eliteKind": "firebomber", "attackRange": 92, "attackInterval": 2.3, "attackDamage": 1, "shotSpeed": 190, "shotKind": "fireball" }
+  { "id": "elite-firebomber", "name": "精英火术士", "hp": 40, "speed": 40, "reward": 2, "leakDamage": 1, "color": "#fb923c", "elite": true, "eliteKind": "firebomber", "attackRange": 92, "attackInterval": 2.3, "attackDamage": 1, "shotSpeed": 190, "shotKind": "fireball" },
+  { "id": "boss-ironhorn", "name": "铁角督军 · 霍恩", "hp": 750, "speed": 26, "reward": 25, "leakDamage": 10, "color": "#d6b26a", "boss": true, "bossKind": "ironhorn" },
+  { "id": "boss-magma", "name": "熔核巨像 · 炎骸", "hp": 900, "speed": 21, "reward": 30, "leakDamage": 12, "color": "#fb923c", "boss": true, "bossKind": "magma" },
+  { "id": "boss-frost", "name": "霜冠女王 · 凛冬", "hp": 1050, "speed": 24, "reward": 35, "leakDamage": 15, "color": "#93c5fd", "boss": true, "bossKind": "frost" },
+  { "id": "boss-thornroot", "name": "腐沼树王 · 棘冠", "hp": 1250, "speed": 18, "reward": 40, "leakDamage": 15, "color": "#86efac", "boss": true, "bossKind": "thornroot" },
+  { "id": "boss-void", "name": "虚空君王 · 夜冕", "hp": 1550, "speed": 21, "reward": 60, "leakDamage": 20, "color": "#e879f9", "boss": true, "bossKind": "void" }
 ]

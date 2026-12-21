@@ -31,8 +31,8 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261221zf' with { type: 'json' };
-import levelsData from '../data/levels.json?v=20261221zf' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261221zg' with { type: 'json' };
+import levelsData from '../data/levels.json?v=20261221zg' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
 // 关卡 1 的路线必须与历史 MAP_PATH 一致，保证既有测试（路径距离）与存档兼容。
@@ -115,6 +115,46 @@ const ELITE_PROFILES = {
   firebomber: {
     kind: 'firebomber', label: '精英火术士', range: 92, interval: 2.3, damage: 1,
     shotSpeed: 190, shotKind: 'fireball', color: '#fb923c', firstDelay: 0.6
+  }
+};
+
+// 2.8 关卡 Boss：每关最后一波压轴追加一只独立 Boss。
+//   * 血量取 enemies.json 里的实际值，不再乘逐波 +25%；
+//   * 技能参数统一放在这里，数据只有 hp / speed / reward / leakDamage / bossKind；
+//   * 所有 Boss 原始减速只生效 50%（霜冠女王免疫减速），由 applySlow 统一处理。
+const BOSS_APPEAR_DELAY = 1.5;
+const BOSS_PROFILES = {
+  ironhorn: {
+    slowResist: 0.5,
+    auraSpeed: 1.15,                      // 军团号令：其余敌人移速 +15%
+    hammer: { interval: 6.5, range: 90, damage: 1, firstDelay: 2.5,
+      enrageAt: 0.5, enrageSpeed: 1.2 }   // 破阵重击 / 半血激怒
+  },
+  magma: {
+    slowResist: 0.5,
+    burnImmune: true,                     // 熔岩之躯：免疫灼烧 DoT
+    shot: { interval: 5, range: 160, damage: 2, speed: 180, firstDelay: 2.5,
+      overdriveAt: 0.5, overdriveInterval: 3, overdriveSpeed: 1.2, color: '#fb923c' }
+  },
+  frost: {
+    slowImmune: true,                     // 极寒之躯：免疫冰冻减速
+    nova: { interval: 7.5, range: 200, count: 2, duration: 2.5, firstDelay: 2.6 },
+    ring: { interval: 8, range: 150, damage: 1, firstDelay: 4.4 }
+  },
+  thornroot: {
+    slowResist: 0.5,
+    root: { interval: 9, range: 200, count: 2, duration: 2, firstDelay: 3.0 },
+    regenPerSecond: 8,                    // 腐生：每秒回复 8 生命
+    damageTakenMult: 0.85                  // 根须护甲：受到伤害 -15%
+  },
+  void: {
+    slowResist: 0.5,
+    shot: { interval: 6, range: 180, damage: 2, speed: 220, firstDelay: 2.6,
+      intervalPhase3: 4, color: '#c084fc' },
+    phases: {
+      secondAt: 0.66, thirdAt: 0.33, speedMult: 1.15,
+      secondSummons: ['elite-archer', 'elite-firebomber'] // 复用精英弓手 / 火术士数值
+    }
   }
 };
 
@@ -244,6 +284,8 @@ export function createGame(levelIndex = 0) {
     projectiles: [],
     // 敌人（精英怪）打出的箭矢 / 小火球；与塔的 projectiles 分开存，互不干扰。
     enemyProjectiles: [],
+    // Boss 技能的表现层事件（重击尘土、冰封新星、阶段冲击波等），只供 render 读取。
+    bossEffects: [],
     status: 'ready',
     elapsed: 0,
     // —— 战斗核心自用的追加字段 ——
@@ -283,6 +325,7 @@ export function setLevel(game, levelIndex) {
   game.enemies = [];
   game.projectiles = [];
   game.enemyProjectiles = [];
+  game.bossEffects = [];
   game.spawnQueue = [];
   if (game.buffs) game.buffs = { hasteUntil: 0 };
   return true;
@@ -319,6 +362,12 @@ export function startWave(game) {
       queue.push({ at: game.elapsed + delay + i * interval, configId: String(group.id) });
     }
   }
+  // 每关最后一波压轴追加 Boss（作为独立单位，不替换当波小怪）。
+  // 实际对局中 initCardSystem 会把 maxWave 校正为 5，因此就是第 5 波。
+  const bossId = LEVELS[levelIndex] && LEVELS[levelIndex].boss ? String(LEVELS[levelIndex].boss) : '';
+  if (bossId && game.wave === game.maxWave && enemyConfigs.has(bossId)) {
+    queue.push({ at: game.elapsed + BOSS_APPEAR_DELAY, configId: bossId });
+  }
   queue.sort((a, b) => a.at - b.at);
   game.spawnQueue = queue;
   // 新一波开始：重置「本波结束回血已结算」标记。
@@ -338,12 +387,27 @@ function spawnDueEnemies(game) {
   }
 }
 
+/** Boss 各技能的首次冷却（秒）。 */
+function initialBossCooldowns(profile) {
+  const cooldowns = {};
+  if (!profile) return cooldowns;
+  for (const key of ['hammer', 'shot', 'nova', 'ring', 'root']) {
+    const spec = profile[key];
+    if (spec) cooldowns[key] = Math.max(0, Number(spec.firstDelay) || 0);
+  }
+  return cooldowns;
+}
+
 function spawnEnemy(game, configId) {
   const cfg = enemyConfigs.get(String(configId));
   if (!cfg) return null;
   const start = game.path[0];
+  const isBoss = cfg.boss === true;
+  const bossKind = isBoss ? String(cfg.bossKind || '') : '';
+  const bossProfile = bossKind ? (BOSS_PROFILES[bossKind] || null) : null;
   // 逐波加血：第 1 波倍率为 1（与配置一致），第 3 波起逐波增强。
-  const hpScale = waveHpMultiplier(game.wave);
+  // Boss 使用 enemies.json 里的实际血量，不参与逐波 +25%。
+  const hpScale = isBoss ? 1 : waveHpMultiplier(game.wave);
   const hp = Math.max(1, Math.round((Number(cfg.hp) || 1) * hpScale));
   const speed = Math.max(0, Number(cfg.speed) || 0);
   const eliteKind = cfg.eliteKind ? String(cfg.eliteKind) : '';
@@ -379,6 +443,24 @@ function spawnEnemy(game, configId) {
   } else {
     enemy.elite = false;
   }
+  if (isBoss) {
+    enemy.boss = true;
+    enemy.bossKind = bossKind;
+    enemy.bossPhase = 1;
+    enemy.bossEnraged = false;
+    enemy.bossOverdrive = false;
+    enemy.slowImmune = Boolean(bossProfile && bossProfile.slowImmune);
+    enemy.slowResist = enemy.slowImmune ? 1 : (Number(bossProfile && bossProfile.slowResist) || 0);
+    enemy.burnImmune = Boolean(bossProfile && bossProfile.burnImmune);
+    const takenMult = Number(bossProfile && bossProfile.damageTakenMult);
+    enemy.damageTakenMult = Number.isFinite(takenMult) && takenMult > 0 ? takenMult : 1;
+    const auraMult = Number(bossProfile && bossProfile.auraSpeed);
+    enemy.auraSpeed = Number.isFinite(auraMult) && auraMult > 1 ? auraMult : 1;
+    enemy.bossCooldowns = initialBossCooldowns(bossProfile);
+    enemy.bossHealTick = 0;
+  } else {
+    enemy.boss = false;
+  }
   game.nextIds.enemy += 1;
   game.enemies.push(enemy);
   return enemy;
@@ -411,6 +493,9 @@ export function updateGame(game, dt) {
   // 1. 到点的敌人出生
   spawnDueEnemies(game);
 
+  // 1.5 Boss 阶段/被动：半血激怒、熔核过载、腐生回复、三相王权、虚弱/召唤。
+  updateBossPhases(game, dt);
+
   // 2. 敌人沿路径移动
   updateEnemies(game, dt);
 
@@ -423,6 +508,8 @@ export function updateGame(game, dt) {
 
   // 3.5 精英怪的远程攻击：先结算冷却并出箭/火球，再飞向塔或城墙。
   updateEnemyAttacks(game, dt);
+  // 3.6 Boss 技能：重击 / 火球 / 冰封新星 / 根须 / 虚空弹 / 虚空弹。
+  updateBossSkills(game, dt);
   updateEnemyProjectiles(game, dt);
   if (game.wallHp <= 0) {
     game.wallHp = 0;
@@ -438,6 +525,7 @@ export function updateGame(game, dt) {
 
   // 6. 清理死亡敌人并结算金币
   cleanupDeadEnemies(game);
+  updateBossEffects(game, dt);
 
   // 7. 胜负判定：城防归零 → lost；最后一波清空且城防剩余 → won
   if (game.wallHp <= 0) {
@@ -479,6 +567,13 @@ function updateEnemies(game, dt) {
   const path = game.path;
   const lastIndex = path.length - 1;
   const keep = [];
+  // 军团号令：铁角督军存活时，其余敌人移速 +15%（多只不叠加）。
+  let commandAura = 1;
+  for (const other of game.enemies || []) {
+    if (other && other.boss && other.hp > 0 && Number(other.auraSpeed) > commandAura) {
+      commandAura = Number(other.auraSpeed);
+    }
+  }
 
   for (const enemy of game.enemies) {
     // 减速到期自动恢复；enemy.speed 始终存「当前实际速度」。
@@ -488,10 +583,12 @@ function updateEnemies(game, dt) {
       enemy.slowFactor = 0;
     }
     const factor = Number(enemy.slowFactor) || SLOW_FACTOR;
-    enemy.speed = enemy.slowUntil > game.elapsed ? enemy.baseSpeed * factor : enemy.baseSpeed;
+    const aura = !enemy.boss && commandAura > 1 ? commandAura : 1;
+    enemy.speed = enemy.slowUntil > game.elapsed ? enemy.baseSpeed * aura * factor : enemy.baseSpeed * aura;
 
     // 灼烧 DoT（喷火器）：每隔 burnTickInterval 扣 burnDamage，直到 burnUntil。
-    if (enemy.burnUntil && game.elapsed < enemy.burnUntil) {
+    // 熔核巨像的「熔岩之躯」免疫灼烧持续伤害。
+    if (!enemy.burnImmune && enemy.burnUntil && game.elapsed < enemy.burnUntil) {
       const interval = Math.max(0.1, Number(enemy.burnTickInterval) || 1);
       if (game.elapsed >= (enemy.burnNextTick || 0)) {
         damageEnemy(enemy, enemy.burnDamage || 0);
@@ -693,6 +790,264 @@ function updateEnemyProjectiles(game, dt) {
   game.enemyProjectiles = keep;
 }
 
+/* ------------------------------ Boss：阶段 / 技能 ------------------------------ */
+
+/** 记录一次 Boss 技能表现事件，render 读取后画冲击波/冰圈/治疗等。 */
+function pushBossEffect(game, effect) {
+  if (!Array.isArray(game.bossEffects)) game.bossEffects = [];
+  const life = Number(effect.life) > 0 ? Number(effect.life) : 0.5;
+  game.bossEffects.push({ max: life, ...effect, life });
+}
+
+function updateBossEffects(game, dt) {
+  if (!Array.isArray(game.bossEffects) || game.bossEffects.length === 0) {
+    if (!Array.isArray(game.bossEffects)) game.bossEffects = [];
+    return;
+  }
+  const keep = [];
+  for (const effect of game.bossEffects) {
+    effect.life = Number(effect.life) - dt;
+    if (effect.life > 0) keep.push(effect);
+  }
+  game.bossEffects = keep;
+}
+
+/** 找范围内最近的 N 座活塔（用于 Boss 点杀 / 冰封 / 定身）。 */
+function findNearestTowers(game, enemy, range, count = 1) {
+  if (!Array.isArray(game.towers)) return [];
+  const list = [];
+  for (const tower of game.towers) {
+    if (!tower || !(Number(tower.hp) > 0)) continue;
+    const d = Math.hypot((Number(tower.x) || 0) - (Number(enemy.x) || 0),
+      (Number(tower.y) || 0) - (Number(enemy.y) || 0));
+    if (d <= range) list.push({ tower, d });
+  }
+  list.sort((a, b) => a.d - b.d);
+  return list.slice(0, Math.max(0, count)).map((item) => item.tower);
+}
+
+function clearEnemySlow(enemy) {
+  enemy.slowUntil = 0;
+  enemy.slowFactor = 0;
+}
+
+function queueBossSummons(game, configIds, delay = 0.8) {
+  if (!Array.isArray(game.spawnQueue)) game.spawnQueue = [];
+  const ids = Array.isArray(configIds) ? configIds : [];
+  ids.forEach((configId, index) => {
+    game.spawnQueue.push({
+      at: game.elapsed + Math.max(0, Number(delay) || 0) + index * 0.65,
+      configId: String(configId)
+    });
+  });
+  game.spawnQueue.sort((a, b) => a.at - b.at);
+}
+
+function spawnBossShot(game, enemy, spec, target) {
+  game.enemyProjectiles = Array.isArray(game.enemyProjectiles) ? game.enemyProjectiles : [];
+  game.enemyProjectiles.push({
+    x: Number(enemy.x) || 0,
+    y: (Number(enemy.y) || 0) - 18,
+    targetX: Number(target.x) || 0,
+    targetY: Number(target.y) || 0,
+    speed: Number(spec.speed) || 200,
+    damage: Number(spec.damage) || 1,
+    kind: 'fireball',
+    targetType: 'tower',
+    targetId: target.id,
+    sourceId: enemy.id,
+    color: spec.color || enemy.color || '#fb923c',
+    bossShot: true
+  });
+  enemy.attackFlashUntil = game.elapsed + 0.3;
+}
+
+/**
+ * Boss 被动 / 阶段转换：
+ *   铁角督军：半血激怒（自身移速 +20%）
+ *   熔核巨像：半血熔核过载（攻击间隔 5→3s、移速 +20%）
+ *   腐沼树王：每秒回复 8 生命（不超上限）
+ *   虚空君王：66% 进入第二相（召唤 1 弓卫 + 1 火卫、移速 +15%）
+ *             33% 进入第三相（移速再 +15%、虚空弹冷却 6→4s，清空减速）
+ */
+function updateBossPhases(game, dt) {
+  if (!Array.isArray(game.enemies)) return;
+  for (const enemy of game.enemies) {
+    if (!enemy || !enemy.boss || !(Number(enemy.hp) > 0)) continue;
+    const profile = BOSS_PROFILES[enemy.bossKind];
+    if (!profile) continue;
+    const ratio = Number(enemy.maxHp) > 0 ? Number(enemy.hp) / Number(enemy.maxHp) : 1;
+
+    // 腐生：每秒回复 8 生命；每满 1 秒推一次治疗波表现。
+    if (Number(profile.regenPerSecond) > 0) {
+      const before = Number(enemy.hp) || 0;
+      enemy.hp = Math.min(Number(enemy.maxHp) || before, before + Number(profile.regenPerSecond) * dt);
+      enemy.bossHealTick = (Number(enemy.bossHealTick) || 0) + dt;
+      if (enemy.bossHealTick >= 1) {
+        enemy.bossHealTick -= 1;
+        pushBossEffect(game, {
+          type: 'heal', x: enemy.x, y: enemy.y - 26, color: '#86efac',
+          r0: 8, r1: 30, life: 0.5
+        });
+      }
+    }
+
+    if (profile.hammer && profile.hammer.enrageAt > 0
+      && !enemy.bossEnraged && ratio <= Number(profile.hammer.enrageAt)) {
+      enemy.bossEnraged = true;
+      enemy.baseSpeed = (Number(enemy.baseSpeed) || 0) * (Number(profile.hammer.enrageSpeed) || 1.2);
+      pushBossEffect(game, {
+        type: 'phase', x: enemy.x, y: enemy.y - 28, color: enemy.color || '#fbbf24',
+        r0: 16, r1: 96, life: 0.8, label: '狂怒'
+      });
+    }
+
+    if (profile.shot && profile.shot.overdriveAt > 0
+      && !enemy.bossOverdrive && ratio <= Number(profile.shot.overdriveAt)) {
+      enemy.bossOverdrive = true;
+      enemy.baseSpeed = (Number(enemy.baseSpeed) || 0) * (Number(profile.shot.overdriveSpeed) || 1.2);
+      if (enemy.bossCooldowns && Number(enemy.bossCooldowns.shot) > (Number(profile.shot.overdriveInterval) || 3)) {
+        enemy.bossCooldowns.shot = Number(profile.shot.overdriveInterval) || 3;
+      }
+      pushBossEffect(game, {
+        type: 'phase', x: enemy.x, y: enemy.y - 28, color: enemy.color || '#fb923c',
+        r0: 16, r1: 110, life: 0.8, label: '熔核过载'
+      });
+    }
+
+    if (profile.phases) {
+      const phases = profile.phases;
+      if (enemy.bossPhase < 2 && ratio <= Number(phases.secondAt)) {
+        enemy.bossPhase = 2;
+        clearEnemySlow(enemy);
+        enemy.baseSpeed = (Number(enemy.baseSpeed) || 0) * (Number(phases.speedMult) || 1.15);
+        queueBossSummons(game, phases.secondSummons, 0.9);
+        pushBossEffect(game, {
+          type: 'phase', x: enemy.x, y: enemy.y - 28, color: enemy.color || '#e879f9',
+          r0: 18, r1: 130, life: 0.9, label: '第二相 · 王权'
+        });
+      }
+      if (enemy.bossPhase < 3 && ratio <= Number(phases.thirdAt)) {
+        enemy.bossPhase = 3;
+        clearEnemySlow(enemy);
+        enemy.baseSpeed = (Number(enemy.baseSpeed) || 0) * (Number(phases.speedMult) || 1.15);
+        if (enemy.bossCooldowns && profile.shot && profile.shot.intervalPhase3) {
+          enemy.bossCooldowns.shot = Math.min(
+            Number(enemy.bossCooldowns.shot) || Number(profile.shot.intervalPhase3),
+            Number(profile.shot.intervalPhase3)
+          );
+        }
+        pushBossEffect(game, {
+          type: 'phase', x: enemy.x, y: enemy.y - 28, color: '#f0abfc',
+          r0: 22, r1: 160, life: 1.0, label: '终焉'
+        });
+      }
+    }
+  }
+}
+
+/**
+ * Boss 技能计时器：
+ *   铁角督军：破阵重击（6.5s，90px，1 塔伤）
+ *   熔核巨像：熔岩炮击（5s，160px，2 塔伤，弹速 180）
+ *   霜冠女王：冰封新星（7.5s，200px 最近 2 塔冻结 2.5s）+ 霜环（8s，150px，1 塔伤）
+ *   腐沼树王：根须缠绕（9s，200px 最近 2 塔定身 2s）
+ *   虚空君王：虚空凝视（6s，180px，2 塔伤，弹速 220；第三相 4s）
+ */
+function updateBossSkills(game, dt) {
+  if (!Array.isArray(game.enemies)) return;
+  for (const enemy of game.enemies) {
+    if (!enemy || !enemy.boss || !(Number(enemy.hp) > 0)) continue;
+    const profile = BOSS_PROFILES[enemy.bossKind];
+    if (!profile) continue;
+    const cd = enemy.bossCooldowns || (enemy.bossCooldowns = {});
+
+    if (profile.hammer) {
+      cd.hammer = Math.max(0, (Number(cd.hammer) || 0) - dt);
+      if (cd.hammer <= 0) {
+        const [tower] = findNearestTowers(game, enemy, profile.hammer.range, 1);
+        if (tower) {
+          applyTowerDamage(game, tower, profile.hammer.damage);
+          pushBossEffect(game, {
+            type: 'slam', x: tower.x, y: tower.y - 12, color: enemy.color || '#d6b26a',
+            r0: 6, r1: 42, life: 0.5
+          });
+          cd.hammer = Number(profile.hammer.interval) || 6.5;
+          enemy.attackFlashUntil = game.elapsed + 0.3;
+        }
+      }
+    }
+
+    if (profile.shot) {
+      cd.shot = Math.max(0, (Number(cd.shot) || 0) - dt);
+      if (cd.shot <= 0) {
+        const [target] = findNearestTowers(game, enemy, profile.shot.range, 1);
+        if (target) {
+          spawnBossShot(game, enemy, profile.shot, target);
+          let interval = Number(profile.shot.interval) || 5;
+          if (enemy.bossOverdrive && profile.shot.overdriveInterval) interval = Number(profile.shot.overdriveInterval);
+          if (enemy.bossPhase >= 3 && profile.shot.intervalPhase3) interval = Number(profile.shot.intervalPhase3);
+          cd.shot = interval;
+        }
+      }
+    }
+
+    if (profile.nova) {
+      cd.nova = Math.max(0, (Number(cd.nova) || 0) - dt);
+      if (cd.nova <= 0) {
+        const targets = findNearestTowers(game, enemy, profile.nova.range, profile.nova.count);
+        if (targets.length > 0) {
+          for (const tower of targets) {
+            tower.frozenUntil = Math.max(Number(tower.frozenUntil) || 0,
+              game.elapsed + (Number(profile.nova.duration) || 2.5));
+          }
+          pushBossEffect(game, {
+            type: 'nova', x: enemy.x, y: enemy.y - 18, color: '#bfe8ff',
+            r0: 18, r1: Number(profile.nova.range) || 200, life: 0.65
+          });
+          cd.nova = Number(profile.nova.interval) || 7.5;
+          enemy.attackFlashUntil = game.elapsed + 0.3;
+        }
+      }
+    }
+
+    if (profile.ring) {
+      cd.ring = Math.max(0, (Number(cd.ring) || 0) - dt);
+      if (cd.ring <= 0) {
+        const [tower] = findNearestTowers(game, enemy, profile.ring.range, 1);
+        if (tower) {
+          applyTowerDamage(game, tower, profile.ring.damage);
+          pushBossEffect(game, {
+            type: 'frost-ring', x: tower.x, y: tower.y - 12, color: '#93c5fd',
+            r0: 4, r1: 32, life: 0.45
+          });
+          cd.ring = Number(profile.ring.interval) || 8;
+          enemy.attackFlashUntil = game.elapsed + 0.25;
+        }
+      }
+    }
+
+    if (profile.root) {
+      cd.root = Math.max(0, (Number(cd.root) || 0) - dt);
+      if (cd.root <= 0) {
+        const targets = findNearestTowers(game, enemy, profile.root.range, profile.root.count);
+        if (targets.length > 0) {
+          for (const tower of targets) {
+            tower.rootedUntil = Math.max(Number(tower.rootedUntil) || 0,
+              game.elapsed + (Number(profile.root.duration) || 2));
+            pushBossEffect(game, {
+              type: 'root', x: tower.x, y: tower.y - 12, color: '#86efac',
+              r0: 4, r1: 32, life: 0.55
+            });
+          }
+          cd.root = Number(profile.root.interval) || 9;
+          enemy.attackFlashUntil = game.elapsed + 0.3;
+        }
+      }
+    }
+  }
+}
+
 /* ------------------------------ 塔：索敌与开火 ------------------------------ */
 
 /** 当前攻速倍率：在 buffs.hasteUntil 之前为 1.5 倍，否则 1 倍。 */
@@ -846,6 +1201,13 @@ function gameTimeAllows(buff) {
 function updateTowers(game, dt) {
   const haste = getHasteMultiplier(game);
   for (const tower of game.towers) {
+    // Boss 控制：霜冠女王冰封 / 腐沼树王根须缠绕期间，塔不能攻击（仍可被升级 / 回血）。
+    const frozen = Number(tower.frozenUntil) > game.elapsed;
+    const rooted = Number(tower.rootedUntil) > game.elapsed;
+    if (frozen || rooted) {
+      tower.cooldown = Math.max(0, Number(tower.cooldown) || 0);
+      continue;
+    }
     advanceTowerAim(tower, dt);
     tower.cooldown = Math.max(0, (Number(tower.cooldown) || 0) - dt * haste);
     if (tower.cooldown > 0) continue;
@@ -942,7 +1304,11 @@ function findEnemyById(game, id) {
 
 function damageEnemy(enemy, amount) {
   if (!enemy || enemy.hp <= 0) return;
-  enemy.hp = Math.max(0, enemy.hp - Math.max(0, Number(amount) || 0));
+  // Boss 的伤害修正（腐沼树王「根须护甲」：受到伤害 -15%），普通敌人没有这个字段。
+  const mult = Number(enemy.damageTakenMult);
+  const raw = Math.max(0, Number(amount) || 0);
+  const actual = Number.isFinite(mult) && mult > 0 ? raw * mult : raw;
+  enemy.hp = Math.max(0, enemy.hp - actual);
 }
 
 function updateProjectiles(game, dt) {
@@ -1067,16 +1433,13 @@ function applyOnHit(game, proj, enemy, damage) {
   if (enemy.hp <= 0) return;
   const sFactor = Number(proj.slowFactor) || 0;
   if (sFactor > 0) {
-    enemy.slowFactor = sFactor;
-    enemy.slowUntil = game.elapsed + (Number(proj.slowDuration) || 2);
-    enemy.speed = enemy.baseSpeed * sFactor;
+    applySlow(enemy, sFactor, game.elapsed + (Number(proj.slowDuration) || 2));
   } else if (proj.kind === 'ice') {
-    enemy.slowFactor = SLOW_FACTOR;
-    enemy.slowUntil = game.elapsed + SLOW_DURATION;
-    enemy.speed = enemy.baseSpeed * SLOW_FACTOR;
+    applySlow(enemy, SLOW_FACTOR, game.elapsed + SLOW_DURATION);
   }
   const burnDamage = Number(proj.burnDamage) || 0;
-  if (burnDamage > 0) {
+  // 熔核巨像的「熔岩之躯」免疫灼烧持续伤害。
+  if (burnDamage > 0 && !enemy.burnImmune) {
     enemy.burnDamage = burnDamage;
     enemy.burnTickInterval = Number(proj.burnTickInterval) || 1;
     // 只续灼烧时长，不重置下一跳时间：喷火器每秒命中 6 次，
@@ -1086,6 +1449,20 @@ function applyOnHit(game, proj, enemy, damage) {
       enemy.burnNextTick = game.elapsed + enemy.burnTickInterval;
     }
   }
+}
+
+/**
+ * 对敌人施加减速：普通敌人按原值生效；
+ * Boss 有 slowResist（0.5 = 减速幅度减半，例如 0.6 → 0.8），霜冠女王 slowImmune 完全免疫。
+ */
+function applySlow(enemy, factor, until) {
+  if (!enemy || enemy.hp <= 0 || enemy.slowImmune) return;
+  let applied = Math.max(0.05, Number(factor) || SLOW_FACTOR);
+  const resist = Math.max(0, Math.min(1, Number(enemy.slowResist) || 0));
+  if (resist > 0) applied = 1 - (1 - applied) * (1 - resist);
+  enemy.slowFactor = applied;
+  enemy.slowUntil = until;
+  enemy.speed = enemy.baseSpeed * applied;
 }
 
 /** 把血量 ≤0 的敌人移出数组，同时按 reward 加金币（每只只结算一次，因为移出后再也扫不到）。 */

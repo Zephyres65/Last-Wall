@@ -158,7 +158,7 @@
 ## 重新生成
 
 素材由脚本生成，方便统一改色再出图；生成脚本已放进仓库 `tools/art/`（路径都相对仓库）：
-`make_art_v2.py`（塔/卡面/塔形态）、`make_elite_art.py`（独立精英怪）、`make_showcase.py` / `make_elite_showcase.py`（预览图）。
+`make_art_v2.py`（塔/卡面/塔形态）、`make_elite_art.py`（独立精英怪）、`make_boss_art.py`（五关 Boss 立绘 + 数值海报）、`make_showcase.py` / `make_elite_showcase.py`（预览图）。
 预览图全部在 `docs/previews/`（`docs/previews/README.md` 有说明），不参与游戏加载。
 如需替换单张图，只要**保持 512×512、透明背景、无文字、沿用上表调色板**，
 `src/render.js` 里的 `TOWER_URLS` / `ENEMY_URLS` / `CARD_URLS` 会自动按 `id` 匹配，不用改代码。
@@ -191,3 +191,16 @@
 - 以后要把某关也切到这套编成，把它的 `levelIndex` 加进 `ELITE_PLAN_LEVELS` 即可。
 - 塔血量机制（每波回血 2、升级上限 +2）在所有关卡生效，不受此限制。
 - 缓存版本 t → u。
+
+## 2.9 五关最终 Boss（2026-12-21）
+
+- 新增 5 张 Boss 立绘（768×768 透明底，均由 `tools/art/make_boss_art.py` 生成）：
+  `boss-1-ironhorn.png`（铁角督军·霍恩）、`boss-2-magma.png`（熔核巨像·炎骸）、
+  `boss-3-frost.png`（霜冠女王·凛冬）、`boss-4-thornroot.png`（腐沼树王·棘冠）、
+  `boss-5-void.png`（虚空君王·夜冕）。
+- `src/render.js` 的 `ENEMY_URLS` 增加 5 个 Boss 的 id / 名称映射；Boss 用 118px 绘制尺寸、独立主题色光环。
+- 每关第 5 波（`maxWave = 5`）压轴追加 Boss；`data/enemies.json`、`data/levels.json`、`src/game.js`、
+  `src/render.js` 均已接入（见根目录 `README.md` 与 `docs/关卡Boss设计草案.md`）。
+- 数值海报 `docs/previews/bosses-draft.png` 与 `docs/previews/bosses/*.png` 是同一份图像的预览副本；
+  游戏实际加载的是 `assets/boss-*.png`。
+- 缓存版本 zf → zg。

@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261221zf';
-import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261221zf';
-import { initRenderer, render } from './render.js?v=20261221zf';
+import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261221zg';
+import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261221zg';
+import { initRenderer, render } from './render.js?v=20261221zg';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -155,7 +155,10 @@ function reportGameOver() {
 function checkWaveComplete() {
   if (game.status !== 'running') return;
   if (clock - waveStartedAt < 0.5) return;
+  // 必须同时等出生队列清空：Boss 在开波后 1.5 秒才入场，
+  // 若只看场上敌人，清怪快的阵容可能提前把第 5 波判完成。
   if (game.enemies.length !== 0) return;
+  if (Array.isArray(game.spawnQueue) && game.spawnQueue.length !== 0) return;
   game.status = 'ready';
   // 回合开始：费用补满至上限（规则文档要求，之前遗漏）
   cards.energy = cards.maxEnergy ?? 3;

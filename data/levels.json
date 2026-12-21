@@ -4,6 +4,7 @@
     "name": "边境哨站",
     "subtitle": "夜幕下的第一道防线",
     "maxTowers": 12,
+    "boss": "boss-ironhorn",
     "theme": {
       "skyTop": "#1a182c", "skyBottom": "#3a344c", "ground": "#2e2c3c",
       "hillFar": "#262436", "hillNear": "#201e2e", "fog": "rgba(120,118,150,0.22)",
@@ -26,6 +27,7 @@
     "name": "熔岩峡谷",
     "subtitle": "岩浆照亮的狭窄通道",
     "maxTowers": 12,
+    "boss": "boss-magma",
     "theme": {
       "skyTop": "#2a1008", "skyBottom": "#5a2410", "ground": "#3a1c14",
       "hillFar": "#4a1c0e", "hillNear": "#35130a", "fog": "rgba(240,120,50,0.20)",
@@ -48,6 +50,7 @@
     "name": "霜寒高地",
     "subtitle": "四道折返的冰雪走廊",
     "maxTowers": 10,
+    "boss": "boss-frost",
     "theme": {
       "skyTop": "#0e1b2e", "skyBottom": "#24415e", "ground": "#1e3042",
       "hillFar": "#2b4663", "hillNear": "#1c3348", "fog": "rgba(170,210,240,0.20)",
@@ -71,6 +74,7 @@
     "name": "幽暗密林",
     "subtitle": "树影交错的三重回廊",
     "maxTowers": 9,
+    "boss": "boss-thornroot",
     "theme": {
       "skyTop": "#0d1f16", "skyBottom": "#1f3d2a", "ground": "#1a2e20",
       "hillFar": "#1f4029", "hillNear": "#15301e", "fog": "rgba(120,190,130,0.18)",
@@ -94,6 +98,7 @@
     "name": "王城门扉",
     "subtitle": "最后一道墙的终极考验",
     "maxTowers": 9,
+    "boss": "boss-void",
     "theme": {
       "skyTop": "#1d0f2e", "skyBottom": "#3d1f52", "ground": "#2c1838",
       "hillFar": "#3a2050", "hillNear": "#28163a", "fog": "rgba(220,150,240,0.20)",

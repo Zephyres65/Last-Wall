@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""五关 Boss 概念立绘 + 数值海报（草案，仅用于确认，不参与游戏加载）。
+"""五关 Boss 立绘 + 数值海报。
 
 风格延续《最后一道墙》的暗色奇幻像素风：256 逻辑像素、3 倍最近邻到 768、
 统一厚描边、主题色发光；每只 Boss 一个独立造型与配色。
 
 输出：
-  docs/previews/bosses/<slug>.png     透明底 768×768 立绘
-  docs/previews/bosses-draft.png      1920×1200 五关 Boss 数值海报
+  assets/boss-*.png                    游戏实际加载的 768×768 透明底立绘
+  docs/previews/bosses/<slug>.png     同一份立绘的预览副本
+  docs/previews/bosses-draft.png      1920×1250 五关 Boss 数值海报
 """
 import math
 import os
@@ -18,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 ART_DIR = os.path.join(ROOT, "docs", "previews", "bosses")
+ASSETS_DIR = os.path.join(ROOT, "assets")
 POSTER = os.path.join(ROOT, "docs", "previews", "bosses-draft.png")
 FONT_BD = r"C:\Windows\Fonts\msyhbd.ttc"
 FONT_RG = r"C:\Windows\Fonts\msyh.ttc"
@@ -1257,7 +1259,7 @@ def boss_void():
 
 
 # =====================================================================================
-# Boss 数值草案（与 docs/关卡Boss设计草案.md 同步）
+# Boss 数值（与 docs/关卡Boss设计草案.md 同步）
 # 说明：这里的生命是「实际出场血量」，不参与 waveHpMultiplier 的逐波 +25%。
 # =====================================================================================
 BOSSES = [
@@ -1341,8 +1343,11 @@ BOSSES = [
 
 def save_boss(key, img):
     os.makedirs(ART_DIR, exist_ok=True)
+    os.makedirs(ASSETS_DIR, exist_ok=True)
     p = os.path.join(ART_DIR, key + ".png")
     img.save(p, "PNG", optimize=True)
+    # 同一份图同时写进 assets/，render.js 里 ENEMY_URLS 直接引用。
+    img.save(os.path.join(ASSETS_DIR, key + ".png"), "PNG", optimize=True)
     print(f"{key:16s} {img.size[0]}x{img.size[1]} {os.path.getsize(p)/1024:6.1f} KB  bbox={img.getbbox()}")
     return p
 
@@ -1519,14 +1524,14 @@ def make_poster():
            font=font(FONT_RG, 14), fill=(154, 146, 180), anchor="lm")
 
     # 右上角版本胶囊
-    pill_text = "v0.2 · 待确认"
+    pill_text = "v1.0 · 已接入"
     pf = font(FONT_BD, 14)
     pw = d.textlength(pill_text, font=pf)
     d.rounded_rectangle([W - 60 - pw - 30, 64, W - 60, 100], radius=18,
                         fill=(32, 26, 52), outline=(140, 109, 65), width=1)
     d.text((W - 60 - 15, 82), pill_text, font=pf, fill=(240, 214, 152), anchor="rm")
     # 右上角小字
-    d.text((W - 60, 128), "5 STAGES   /   5 BOSSES   /   NEW WAVE CALIBRATED", font=font(FONT_BD, 11),
+    d.text((W - 60, 128), "5 STAGES   /   5 BOSSES   /   IN GAME", font=font(FONT_BD, 11),
            fill=(119, 109, 146), anchor="rm")
 
     # 分隔线
@@ -1542,9 +1547,9 @@ def make_poster():
     d.line([(60, 1152), (W - 60, 1152)], fill=(60, 51, 84), width=1)
     d.text((60, 1178), "通用 Boss 规则：均具 50% 减速抗性（霜冠女王免疫减速）；生命为实际出场值，不乘逐波 +25%；第 5 波压轴追加、不替换当波小兵；击败按表结算赏金，漏过按表扣城墙血。",
            font=font(FONT_RG, 14), fill=(154, 146, 180), anchor="lm")
-    d.text((60, 1205), "依据 aa4f848 / 20261221zf 新编成（普通怪总血 1487/1753/2022/2497/3032）；Boss 血量 ≈ 全关普通怪总血 × 50%。数值与技能仍为草案，确认后再写入 data/ 与 game.js。",
+    d.text((60, 1205), "依据 aa4f848 / 20261221zf 新编成（普通怪总血 1487/1753/2022/2497/3032）；Boss 血量 ≈ 全关普通怪总血 × 50%。已接入 data/、game.js 与 render.js。",
            font=font(FONT_RG, 13), fill=(117, 109, 144), anchor="lm")
-    d.text((W - 60, 1178), "DRAFT v0.2   /   NOT IN GAME YET", font=font(FONT_BD, 11),
+    d.text((W - 60, 1178), "IN GAME   /   v1.0", font=font(FONT_BD, 11),
            fill=(140, 116, 78), anchor="rm")
     bg.convert("RGB").save(POSTER, "PNG", optimize=True)
     print(f"poster -> {POSTER} ({os.path.getsize(POSTER)/1024:.0f} KB)")
