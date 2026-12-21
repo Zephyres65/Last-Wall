@@ -489,6 +489,7 @@ test('a tower loses 5 HP to elite arrows and is removed once destroyed', () => {
 
 test('at most 6 towers can stand at once; a freed slot can be reused and the 34px gap still applies', () => {
   const game = createGame();
+  game.maxTowers = 6; // 单独验证上限逻辑时用固定 6，避免受关卡配置影响
   const slots = [[196, 170], [267, 170], [338, 170], [409, 170], [480, 170], [551, 170], [622, 170]];
   for (let i = 0; i < 6; i += 1) {
     assert.equal(placeTower(game, '1', slots[i][0], slots[i][1]), true, `第 ${i + 1} 座应建造成功`);
@@ -622,6 +623,19 @@ test('C7: 五关配置齐全，每关有独立路线与环境主题', () => {
   }
   const routes = new Set(LEVELS.map((lv) => JSON.stringify(lv.path)));
   assert.equal(routes.size, 5, '五关路线互不相同');
+});
+
+test('每关按可用塔位数配置塔位上限，切关后同步到 GameState', () => {
+  const caps = [12, 12, 10, 9, 9];
+  LEVELS.forEach((lv, i) => assert.equal(lv.maxTowers, caps[i], `${lv.name} 塔位上限应为 ${caps[i]}`));
+  const g = createGame();
+  assert.equal(g.maxTowers, caps[0], '创建游戏时带上第 1 关上限');
+  assert.equal(setLevel(g, 2), true);
+  assert.equal(g.maxTowers, caps[2], '切到第 3 关后上限随关卡更新');
+  g.towers = Array.from({ length: caps[2] }, (_, i) => ({ x: 400 + i * 8, y: 20 }));
+  assert.equal(placeTower(g, '1', 400, 120), false, '达到本关上限后不能再建塔');
+  assert.equal(setLevel(g, 4), true);
+  assert.equal(g.maxTowers, caps[4], '切到第 5 关后上限为 9');
 });
 
 test('C7: createGame 支持指定关卡，setLevel 切换路线并重置战场', () => {

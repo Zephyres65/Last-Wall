@@ -12,7 +12,7 @@
 
 // D 侧新增的「点击塔升级」入口只调用 B 在 game.js 里已经导出的 applyEffect('upgradeTower')，
 // 不复制也不改写战斗公式；金币扣除在 D 的点击处理里完成（见 attemptTowerUpgrade）。
-import { applyEffect } from './game.js';
+import { applyEffect, wallAnchor, getTowerLimit } from './game.js';
 // 吸附后的建塔坐标会由 render 侧的 drop 捕获直接交给 C 的 playCard（main.js 的 drop 用原始坐标，
 // 无法在合成事件里无损传回亚像素坐标）；未吸附/非法落点仍走 main.js 原来的 drop 监听。
 import { playCard } from './cards.js';
@@ -619,6 +619,7 @@ function normalizeState(game, cards) {
     levelName: typeof g.levelName === 'string' ? g.levelName : '',
     wallHp: Number.isFinite(g.wallHp) ? g.wallHp : 20,
     maxWallHp: Number.isFinite(g.maxWallHp) && g.maxWallHp > 0 ? g.maxWallHp : 20,
+    maxTowers: getTowerLimit(g),
     wave: Number.isFinite(g.wave) ? g.wave : 0,
     maxWave: Number.isFinite(g.maxWave) && g.maxWave > 0 ? g.maxWave : 10,
     gold: Number.isFinite(g.gold) ? g.gold : 0,
@@ -789,10 +790,8 @@ function drawPortal(ctx, path, time) {
 }
 
 function wallMetrics(path) {
-  const last = path[path.length - 1];
-  // 城墙整体左移，避免高塔盖住上方通道；底部仍对齐路径终点。
-  const x = clamp(last.x - 44, 24, W - 30);
-  const y = last.y;
+  // 城墙位置与 game.js 的 wallAnchor 保持一致：立在路径终点前方 44px，越界时退回左移。
+  const { x, y } = wallAnchor(path);
   return { x, y, top: y - 104, bottom: y + 72 };
 }
 
@@ -1987,19 +1986,20 @@ function drawCanvasHud(ctx, state, fx, time) {
   ctx.fillStyle = C.goldL;
   ctx.fillText(goldText, 52, 28);
 
-  // 塔数量徽章（2.4）：紧挨金币显示 塔 x/6，满了变红。
+  // 塔数量徽章：紧挨金币显示「塔 当前/本关上限」，满了变红。
   const towerNow = Array.isArray(state.towers) ? state.towers.length : 0;
-  const towerLabel = `塔 ${towerNow}/${BUILD_MAX_TOWERS}`;
+  const towerLimit = getTowerLimit(state);
+  const towerLabel = `塔 ${towerNow}/${towerLimit}`;
   const towerW = ctx.measureText(towerLabel).width + 22;
   const towerX = 14 + badgeW + 8;
   ctx.fillStyle = 'rgba(12,11,20,0.62)';
   roundRect(ctx, towerX, 12, towerW, 30, 8);
   ctx.fill();
-  ctx.strokeStyle = towerNow >= BUILD_MAX_TOWERS ? 'rgba(248,113,113,0.7)' : 'rgba(214,178,106,0.35)';
+  ctx.strokeStyle = towerNow >= towerLimit ? 'rgba(248,113,113,0.7)' : 'rgba(214,178,106,0.35)';
   ctx.lineWidth = 1.5;
   roundRect(ctx, towerX, 12, towerW, 30, 8);
   ctx.stroke();
-  ctx.fillStyle = towerNow >= BUILD_MAX_TOWERS ? '#ff9d9d' : C.goldL;
+  ctx.fillStyle = towerNow >= towerLimit ? '#ff9d9d' : C.goldL;
   ctx.fillText(towerLabel, towerX + 11, 28);
   ctx.restore();
 
@@ -2053,11 +2053,10 @@ const BUILD_COL_XS = [196, 267, 338, 409, 480, 551, 622, 693, 764];
 const BUILD_EDGE = 18;          // 与 game.js 的 EDGE_MARGIN 一致
 const BUILD_PATH_CLEARANCE = 40; // 与 game.js 的 PATH_CLEARANCE 一致
 const BUILD_TOWER_GAP = 34;      // 与 game.js 的 TOWER_GAP 一致
-const BUILD_MAX_TOWERS = 6;      // 与 game.js 的 MAX_TOWERS 一致：场上最多 6 座塔
 
-/** 场上塔是否已达上限（达到后不能再建，必须先腾出位置）。 */
+/** 场上塔是否已达上限（上限按当前关卡配置，达到后必须先腾出位置）。 */
 function buildLimitReached(state) {
-  return Array.isArray(state.towers) && state.towers.length >= BUILD_MAX_TOWERS;
+  return Array.isArray(state.towers) && state.towers.length >= getTowerLimit(state);
 }
 
 function isBuildPointFree(state, x, y) {
@@ -2173,13 +2172,13 @@ function drawGhost(ctx, state, time) {
   }
   ctx.restore();
 
-  // 已达 6 座上限：在预览上方明确提示，避免玩家以为是位置不合法。
+  // 已达本关塔位上限：在预览上方明确提示，避免玩家以为是位置不合法。
   if (!isTargetCard && buildLimitReached(state)) {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '700 13px "Microsoft YaHei", system-ui, sans-serif';
-    const label = `塔已达上限 ${BUILD_MAX_TOWERS} 座`;
+    const label = `塔已达上限 ${getTowerLimit(state)} 座`;
     const tw = ctx.measureText(label).width + 16;
     const ty = y - 46;
     ctx.fillStyle = 'rgba(18,16,26,0.92)';

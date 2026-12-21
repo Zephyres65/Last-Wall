@@ -52,7 +52,7 @@ const TARGET_MAX_WAVE = 5;
 // 高级卡牌需要用金币解锁（ctr2333 设计）。开局直接可用的是基础卡：
 // 箭塔(arrow-tower)、炮塔(cannon-tower)、不稳定能量豆(volatile-bean)、修复塔(repair-tower)。
 // 下面 7 张默认锁住，在「金币商店」里花 data/cards.json 的 unlockCost 解锁后才进入牌堆。
-// 注意：这里只控制「卡牌能不能抽到」，塔的建造位置/数量上限另由 game.js 的 MAX_TOWERS = 6 控制，
+// 注意：这里只控制「卡牌能不能抽到」，塔的建造位置/数量上限另由 game.js 的每关 maxTowers 控制，
 // 解锁卡牌不会放宽塔位上限。
 const LOCKED_CARD_IDS = new Set([
   'machinegun',      // 机枪
@@ -227,7 +227,7 @@ export function discardCard(state, handIndex) {
 
 /**
  * 花金币解锁一张高级卡。
- * 注意：这只影响「能否抽到这张卡」，不会放宽 game.js 的 6 座塔位上限。
+ * 注意：这只影响「能否抽到这张卡」，不会放宽当前关卡的塔位上限。
  * @param state 卡牌系统状态（含 unlocked 集合）
  * @param game  B 的 GameState（gold 从这里扣）
  * @param {string} cardId 卡牌 id
@@ -451,7 +451,7 @@ function refreshShop() {
   html += `<div class="lw-shop-head">金币 ${gold}</div>`;
   html += '<div class="lw-shop-tip">解锁后卡牌会直接进入手牌（手牌满时进入抽牌堆）。金币靠击杀敌人获得。</div>';
 
-  // 高级卡牌仍需要用金币解锁；塔位上限（6 座）与解锁无关，这里只做提示。
+  // 高级卡牌仍需要用金币解锁；塔位上限（按关卡配置）与解锁无关，这里只做提示。
   html += '<div class="lw-shop-section">解锁高级卡牌</div>';
   for (const c of CARD_DEFS) {
     if (!c || !LOCKED_CARD_IDS.has(c.id)) continue;

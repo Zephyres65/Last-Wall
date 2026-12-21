@@ -31,8 +31,8 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261221zc' with { type: 'json' };
-import levelsData from '../data/levels.json?v=20261221zc' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261221zd' with { type: 'json' };
+import levelsData from '../data/levels.json?v=20261221zd' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
 // 关卡 1 的路线必须与历史 MAP_PATH 一致，保证既有测试（路径距离）与存档兼容。
@@ -70,8 +70,19 @@ const MAP_PATH = Object.freeze([
 const PATH_CLEARANCE = 40;   // 塔中心到路径折线的最短距离必须 ≥ 40px
 const TOWER_GAP = 34;        // 塔与塔中心距必须 ≥ 34px
 const EDGE_MARGIN = 18;      // 塔中心不能贴边
-// 场上塔的数量上限（2.4 新增）：同时最多 6 座，被摧毁/卖掉后才腾出名额。
-const MAX_TOWERS = 6;
+// 场上塔的数量上限：每关在 levels.json 的 maxTowers 里按可用塔位数配置，缺省 6 座。
+// 被摧毁/卖掉后才腾出名额；render.js 的 HUD 直接复用 getTowerLimit。
+const DEFAULT_MAX_TOWERS = 6;
+
+/** 当前关卡允许同时存在的塔数上限。 */
+export function getTowerLimit(game) {
+  const n = Number(game && game.maxTowers);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_MAX_TOWERS;
+}
+
+function levelTowerLimit(level) {
+  return getTowerLimit({ maxTowers: level && level.maxTowers });
+}
 
 // 精英怪编成（2.6，仅本地测试版调整中）：只在这些波次出现，同时可附带额外小怪。
 //   第 2 波：1 弓手
@@ -225,6 +236,7 @@ export function createGame(levelIndex = 0) {
     maxWave: MAX_WAVE,
     gold: INITIAL_GOLD,
     path,
+    maxTowers: levelTowerLimit(level),
     // —— 五关系统追加字段（不改契约）——
     levelIndex: level ? LEVELS.indexOf(level) : 0,
     levelName: level ? level.name : '边境哨站',
@@ -265,6 +277,7 @@ export function setLevel(game, levelIndex) {
   game.levelName = level.name;
   game.theme = level.theme || null;
   game.path = level.path.map((p) => ({ x: p.x, y: p.y }));
+  game.maxTowers = levelTowerLimit(level);
   game.wave = 0;
   game.status = 'ready';
   game.elapsed = 0;
@@ -556,12 +569,31 @@ function updateEnemies(game, dt) {
 
 /* ------------------------------ 精英怪：远程攻击 ------------------------------ */
 
-/** 城墙的受击点，与 render.js 的 wallMetrics（x = last.x - 44，y = last.y）保持一致。 */
-function wallTargetPoint(path) {
+/**
+ * 城墙中心坐标：顺着最后一段路径的前进方向外推 44px（墙立在终点前方），
+ * 若墙体越出画布则退回原来的「左移 44px」方案，兼容旧路线。
+ * render.js 的 wallMetrics 直接复用这个结果，保证画面与受击点一致。
+ */
+export function wallAnchor(path) {
   const last = path[path.length - 1];
+  const prev = path[path.length - 2] || last;
+  const dx = last.x - prev.x;
+  const dy = last.y - prev.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const clampX = (v) => Math.max(24, Math.min(FIELD_WIDTH - 30, v));
+  const ax = clampX(last.x + (dx / len) * 44);
+  const ay = last.y + (dy / len) * 44;
+  const fits = ax - 23 >= 0 && ax + 23 <= FIELD_WIDTH && ay - 104 >= 0 && ay + 72 <= FIELD_HEIGHT;
+  if (fits) return { x: ax, y: ay };
+  return { x: clampX(last.x - 44), y: last.y };
+}
+
+/** 城墙的受击点，与 render.js 的 wallMetrics（墙体中心）保持一致。 */
+function wallTargetPoint(path) {
+  const anchor = wallAnchor(path);
   return {
-    x: Math.max(24, Math.min(FIELD_WIDTH - 30, last.x - 44)),
-    y: last.y - 16
+    x: anchor.x,
+    y: anchor.y - 16
   };
 }
 
@@ -1106,8 +1138,8 @@ export function placeTower(game, configId, x, y) {
   if (!cfg) return false;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
 
-  // 0. 场上最多 6 座塔；到达上限后必须先腾出位置（被精英怪摧毁）才能继续建。
-  if (Array.isArray(game.towers) && game.towers.length >= MAX_TOWERS) return false;
+  // 0. 到达当前关卡的塔位上限后，必须先腾出位置（被精英怪摧毁）才能继续建。
+  if (Array.isArray(game.towers) && game.towers.length >= getTowerLimit(game)) return false;
 
   // 1. 必须在画布内（留一点边距，避免塔画一半在屏幕外）
   if (x < EDGE_MARGIN || x > FIELD_WIDTH - EDGE_MARGIN) return false;
