@@ -31,8 +31,8 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261221zd' with { type: 'json' };
-import levelsData from '../data/levels.json?v=20261221zd' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261221ze' with { type: 'json' };
+import levelsData from '../data/levels.json?v=20261221ze' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
 // 关卡 1 的路线必须与历史 MAP_PATH 一致，保证既有测试（路径距离）与存档兼容。
@@ -1099,8 +1099,12 @@ function applyOnHit(game, proj, enemy, damage) {
   if (burnDamage > 0) {
     enemy.burnDamage = burnDamage;
     enemy.burnTickInterval = Number(proj.burnTickInterval) || 1;
+    // 只续灼烧时长，不重置下一跳时间：喷火器每秒命中 6 次，
+    // 若每次命中都把 burnNextTick 推到未来一个周期，灼烧永远等不到结算。
     enemy.burnUntil = game.elapsed + (Number(proj.burnDuration) || 3);
-    enemy.burnNextTick = game.elapsed + enemy.burnTickInterval;
+    if (!enemy.burnNextTick || enemy.burnNextTick <= game.elapsed) {
+      enemy.burnNextTick = game.elapsed + enemy.burnTickInterval;
+    }
   }
 }
 

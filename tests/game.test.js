@@ -716,3 +716,32 @@ test('C7: 五关依次推进——每关通关后 setLevel 进入下一关，最
   assert.equal(visited.length, 5, '依次经过 5 关');
   assert.equal(new Set(visited).size, 5, '五关名字各不相同');
 });
+
+test('喷火器高频命中时灼烧仍能结算：重复命中只续时长，不重置下一跳时间', () => {
+  const game = createGame();
+  assert.equal(placeTower(game, '6', 400, 170), true);
+  const base = {
+    configId: 'grunt', name: '小兵', hp: 99999, maxHp: 99999,
+    speed: 0, baseSpeed: 0, pathIndex: 2, progress: 900, slowUntil: 0,
+    reward: 1, leakDamage: 1, color: '#facc15'
+  };
+  game.status = 'running';
+  game.wave = 2;
+  game.elapsed = 100;
+  game.spawnQueue = [];
+  game.projectiles = [];
+  game.enemies = [{ ...base, id: 'burn-target', x: 400, y: 230 }];
+
+  // 真实攻速（每秒 6 发）持续命中 3 秒
+  simulate(game, 3);
+  const target = game.enemies.find((e) => e.id === 'burn-target');
+  assert.ok(target.burnUntil > game.elapsed, '灼烧应仍在进行');
+
+  // 撤掉塔并等在途投射物结算完，此后掉血只能来自灼烧
+  game.towers = [];
+  simulate(game, 0.5);
+  const hpAfterDirectDamage = target.hp;
+  simulate(game, 1.5);
+  assert.ok(hpAfterDirectDamage - target.hp >= 3,
+    '撤塔后灼烧应继续跳伤害，说明高频命中没有把 tick 无限推后');
+});
