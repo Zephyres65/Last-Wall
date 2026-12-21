@@ -104,6 +104,8 @@ function emitHud() {
     wallHp: game.wallHp,
     wave: game.wave,
     maxWave: game.maxWave,
+    // BGM 按关卡切换：把当前关卡号一并发给 cards.js 的音乐模块（0-based）。
+    levelIndex: game.levelIndex ?? 0,
     energy: cards.energy,
     gold: game.gold,
     status: game.status
