@@ -113,6 +113,9 @@ export function initCardSystem(game) {
   };
   bindShopState(state, game);
   ensureShop();
+  // 背景音乐：浏览器环境里挂载 BGM（五关各一首），Node 测试环境自动跳过。
+  ensureBgmUi();
+  ensureBgm();
   return state;
 }
 
@@ -523,6 +526,354 @@ export function refreshHand(state, cost = 1) {
   state.discardPile.push(...oldHand);
   state.energy -= price;
   return true;
+}
+
+/* ------------------------------ 每关背景音乐 BGM（任务：README 待办） ------------------------------
+ *
+ * 目标：每一波（关）播放独立风格的背景音乐。用 Web Audio 就地合成旋律 + 贝斯 + 轻柔铺底，
+ *       不依赖任何音频素材文件，与 render.js 里 D 组已有的音效合成方式保持一致。
+ *
+ * 为什么写在这里（cards.js / C 的文件）而不是 render.js：
+ *   C 只被授权改 data/cards.json、data/towers.json、src/cards.js 三个文件，
+ *   render.js 归 D 组，不能动。而「每关一首 BGM」本质是按关卡（wave）做数据驱动编排，
+ *   所以把 5 首曲目当作一份「卡片外的配置数据」挂在 C 这里，运行时 DOM + Web Audio 全部
+ *   就地实现，和上面「金币商店」的做法一致（都用 lw- 前缀，不碰 index.html / style.css）。
+ *
+ * 局限说明（留给 D 组正式接管时参考）：
+ *   这里的 BGM 只能读到 main.js 每帧派发的 lastwall:hudchange（detail.wave / detail.status），
+ *   因此按「wave 变化」来切歌；无法感知游戏是否暂停（main.js 暂停时不改 status），
+ *   所以暂停时 BGM 仍会继续。若要让 BGM 跟随暂停/继续，需要 D 组在 render.js 或 A 组在
+ *   main.js 里额外派发一个「暂停状态」事件，本模块监听后即可暂停/恢复音序器。
+ */
+
+/** 五波（五关）曲目定义。每首含：音阶、主旋律音序、贝斯根音、速度 BPM、音色与氛围描述。 */
+const BGM_TRACKS = [
+  // 第 1 关：平静序章 —— C 大调五声音阶，中速，明亮舒缓，迎接第一波小兵。
+  {
+    name: '平静序章',
+    mood: '明亮、舒缓',
+    bpm: 96,
+    scale: [261.63, 293.66, 329.63, 392.00, 440.00],                 // C D E G A
+    melody: [0, 1, 2, 1, 0, 4, 3, 2, 1, 0, 1, 2, 4, 3, 1, 2],       // 16 拍主旋律
+    bass: [0, 0, 3, 3, 2, 2, 1, 1],                                  // 每 2 拍一个根音
+    timbre: 'triangle',
+    bpm2x: false
+  },
+  // 第 2 关：疾风追逐 —— 加入小调色彩（b3/A♭），更快，紧张感上浮，对应疾行者加入。
+  {
+    name: '疾风追逐',
+    mood: '轻快、行进',
+    bpm: 132,
+    scale: [261.63, 277.18, 329.63, 392.00, 415.30],                 // C D♭ E G A♭
+    melody: [0, 2, 3, 2, 1, 1, 4, 3, 0, 2, 3, 4, 2, 1, 0, 1],
+    bass: [0, 2, 2, 0, 1, 1, 3, 3],
+    timbre: 'square',
+    bpm2x: false
+  },
+  // 第 3 关：钢铁逼近 —— 低音区重顿、更强的行进感，预示敌人成群压境。
+  {
+    name: '钢铁逼近',
+    mood: '厚重、压迫',
+    bpm: 112,
+    scale: [196.00, 220.00, 261.63, 293.66, 311.13],                 // G A C D E♭
+    melody: [0, 0, 2, 1, 0, 1, 2, 3, 2, 1, 4, 2, 0, 0, 1, 2],
+    bass: [0, 0, 1, 1, 0, 0, 2, 2],
+    timbre: 'sawtooth',
+    bpm2x: false
+  },
+  // 第 4 关：风暴将至 —— 小调 + 更密集的旋律进行，速度更快，气氛拉满。
+  {
+    name: '风暴将至',
+    mood: '激烈、紧迫',
+    bpm: 150,
+    scale: [220.00, 233.08, 261.63, 293.66, 349.23],                 // A B♭ C D F
+    melody: [0, 3, 2, 1, 0, 1, 3, 4, 3, 2, 1, 4, 0, 1, 2, 3],
+    bass: [0, 1, 0, 1, 2, 2, 3, 3],
+    timbre: 'square',
+    bpm2x: false
+  },
+  // 第 5 关：终焉之墙 —— 低沉坚定的主旋律 + 八度贝斯，高潮决战。
+  {
+    name: '终焉之墙',
+    mood: '史诗、决战',
+    bpm: 104,
+    scale: [261.63, 293.66, 311.13, 392.00, 415.30],                 // C D E♭ G A♭
+    melody: [0, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 0, 1, 2, 0],
+    bass: [0, 4, 3, 4, 0, 4, 3, 4],
+    timbre: 'triangle',
+    bpm2x: false
+  }
+];
+
+/** 曲目按 wave 取（1-based）；越界 / 未知就回落第 1 首。 */
+function bgmTrackForWave(wave) {
+  const idx = Math.max(0, Math.floor(Number(wave) || 1) - 1);
+  return BGM_TRACKS[idx % BGM_TRACKS.length];
+}
+
+/* 模块级 BGM 运行状态（浏览器专用，Node 测试环境不创建）。 */
+let bgmCtx = null;        // AudioContext
+let bgmMaster = null;     // 总音量 GainNode（接 destination）
+let bgmRunning = false;   // 音序器是否在循环
+let bgmTimer = null;      // setInterval 句柄
+let bgmStep = 0;          // 当前步进（一拍）
+let bgmCuentWave = 0;     // 当前正在播放的 wave（-1 未启动）
+let bgmUnlocked = false;  // 是否已获得用户手势授权
+let bgmBtnEl = null;      // 「音乐」开关按钮
+let bgmLabelEl = null;    // 当前曲目名标签
+
+/** 读取 D 组 render.js 共用的静音开关（localStorage lastwall:muted），保持静音状态一致。 */
+function bgmIsMuted() {
+  try {
+    return window.localStorage.getItem('lastwall:muted') === '1';
+  } catch (err) {
+    return false;
+  }
+}
+
+/** 单独管理 BGM 自己的静音（独立于 D 组音效），存 lastwall:bgm-muted。 */
+function bgmIsSelfMuted() {
+  try {
+    return window.localStorage.getItem('lastwall:bgm-muted') === '1';
+  } catch (err) {
+    return false;
+  }
+}
+
+function bgmSetSelfMuted(muted) {
+  try {
+    window.localStorage.setItem('lastwall:bgm-muted', muted ? '1' : '0');
+  } catch (err) {
+    /* 隐私模式忽略 */
+  }
+}
+
+/** 创建一个轻量 AudioContext + master 增益（独立于 render.js 的 shared.audio，互不干扰）。 */
+function bgmEnsureCtx() {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!bgmCtx) {
+    try {
+      let ctx;
+      try {
+        ctx = new Ctx({ latencyHint: 'interactive' });
+      } catch (errOpt) {
+        ctx = new Ctx();
+      }
+      const master = ctx.createGain();
+      master.gain.value = bgmIsMuted() || bgmIsSelfMuted() ? 0 : 0.5;
+      master.connect(ctx.destination);
+      bgmCtx = ctx;
+      bgmMaster = master;
+    } catch (err) {
+      return null;
+    }
+  }
+  return bgmCtx;
+}
+
+/** 在用户手势里调用：创建 / 恢复 AudioContext（浏览器 autoplay 策略要求）。 */
+function bgmUnlock() {
+  if (typeof window === 'undefined') return;
+  const ctx = bgmEnsureCtx();
+  if (!ctx) return;
+  if (ctx.state !== 'running') {
+    try {
+      const p = ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (err) {
+      /* ignore */
+    }
+  }
+  bgmUnlocked = true;
+  // 授权之后再按当前波次开播（见 bgmTick，它会统一判断）。
+  bgmSync(Number(boundGame && boundGame.wave) || 0, 'ready');
+}
+
+/** 合成一个音符（音名频率 Hz），带淡入淡出，避免咔哒声。 */
+function bgmNote(freq, when, dur, gain, type) {
+  if (!bgmCtx || !bgmMaster || bgmCtx.state !== 'running') return;
+  const t0 = when;
+  const osc = bgmCtx.createOscillator();
+  const g = bgmCtx.createGain();
+  osc.type = type || 'triangle';
+  osc.frequency.setValueAtTime(freq, t0);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(g);
+  g.connect(bgmMaster);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.05);
+}
+
+/**
+ * 播放一拍。用 setInterval 步进驱动：主旋律 + 贝斯（低八度）+ 每 4 拍补一个轻柔长音铺底。
+ * 全部相对 bgmCtx.currentTime 排期，保证节拍稳定、不受 setInterval 抖动影响。
+ */
+function bgmPlayStep(track, step) {
+  if (!bgmCtx || !bgmMaster || bgmCtx.state !== 'running') return;
+  const now = bgmCtx.currentTime + 0.04;
+  const beat = 60 / track.bpm;         // 一拍时长（秒）
+  const stepDur = beat * 0.9;          // 每个音符实际发声时长（留 10% 空隙，节奏分明）
+
+  const midx = step % track.melody.length;
+  const bdx = step % track.bass.length;
+  const melodyFreq = track.scale[track.melody[midx] % track.scale.length];
+  const bassFreq = track.scale[track.bass[bdx] % track.scale.length] / 2;   // 低八度贝斯
+
+  // 主旋律（中等音量）
+  bgmNote(melodyFreq, now, stepDur, 0.16, track.timbre);
+  // 贝斯（低八度、更低的音量，用 sine 更沉稳）
+  bgmNote(bassFreq, now, stepDur * 1.15, 0.10, 'sine');
+  // 每 4 拍铺一个和弦长音（根音 + 三度），营造氛围
+  if (step % 4 === 0) {
+    const root = track.scale[track.bass[bdx] % track.scale.length];
+    bgmNote(root, now, beat * 3.2, 0.05, 'triangle');
+    bgmNote(root * 1.5, now, beat * 3.2, 0.04, 'sine');
+  }
+}
+
+/** 启动音序器（停止旧的，从第 0 拍开始循环）。 */
+function bgmStart(track) {
+  bgmStop(true);
+  bgmRunning = true;
+  bgmStep = 0;
+  bgmTimer = setInterval(() => {
+    if (!bgmRunning) return;
+    if (bgmCtx && bgmCtx.state === 'running') {
+      bgmPlayStep(track, bgmStep);
+      bgmStep += 1;
+    }
+  }, Math.max(40, (60 / track.bpm) * 1000));
+}
+
+/** 停止音序器；reset 内部调用时可避免重复清除计时器。 */
+function bgmStop(keepTimerRef) {
+  bgmRunning = false;
+  if (bgmTimer) {
+    clearInterval(bgmTimer);
+    bgmTimer = null;
+  }
+}
+
+/**
+ * 根据当前 game 状态同步 BGM：wave 变化就切歌；胜负就停；静音就静音（不停表，回来继续）。
+ * 由 lastwall:hudchange（每帧）调进来，但内部按 wave/status 去重，只在真正变化时动作。
+ */
+function bgmSync(wave, status) {
+  if (typeof window === 'undefined') return;
+  const muted = bgmIsMuted() || bgmIsSelfMuted();
+  if (bgmMaster) bgmMaster.gain.value = muted ? 0 : 0.5;
+
+  // 胜负 / 停止：不再出声（但也别在 user 没授权时乱起）
+  if (status === 'won' || status === 'lost') {
+    bgmStop();
+    bgmCuentWave = -1;
+    return;
+  }
+  if (!bgmUnlocked) return;             // 还没拿到用户手势，先不播
+  const w = Math.max(0, Math.floor(Number(wave) || 0));
+  if (!muted && w > 0 && w !== bgmCuentWave) {
+    bgmCuentWave = w;
+    bgmStart(bgmTrackForWave(w));
+  } else if (muted && w === 0) {
+    bgmStop();
+  }
+}
+
+/** 当前曲目名标签刷新（进商店面板或 HUD 里显示）。 */
+function bgmRefreshLabel() {
+  const w = Math.max(1, Math.floor(Number(boundGame && boundGame.wave) || 0));
+  const track = bgmTrackForWave(w);
+  if (bgmLabelEl) bgmLabelEl.textContent = `♪ ${track.name}（第 ${w} 波 · ${track.mood}）`;
+}
+
+/* 浏览器里挂一个「音乐」开关按钮 + 当前曲目标签（lw- 前缀，不改 index.html / style.css）。 */
+function ensureBgmUi() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return; // Node 测试环境
+  if (bgmBtnEl && bgmBtnEl.isConnected) return;
+
+  if (!document.querySelector('style[data-lw-bgm]')) {
+    const style = document.createElement('style');
+    style.setAttribute('data-lw-bgm', '1');
+    style.textContent = [
+      '.lw-bgm{position:fixed;left:20px;bottom:16px;display:flex;flex-direction:column;gap:4px;z-index:110;}',
+      '.lw-bgm-btn{padding:5px 12px;border:1px solid rgba(147,197,253,.5);border-radius:6px;',
+      'background:rgba(147,197,253,.12);color:#bfdbfe;font:600 13px "Microsoft YaHei",system-ui,sans-serif;cursor:pointer;}',
+      '.lw-bgm-btn:hover{background:rgba(147,197,253,.24);}',
+      '.lw-bgm-btn.is-off{opacity:.55;border-color:rgba(160,156,180,.4);color:#9a97ad;}',
+      '.lw-bgm-label{font:600 11px "Microsoft YaHei",system-ui,sans-serif;color:#9a97ad;',
+      'text-shadow:0 1px 2px rgba(0,0,0,.6);}'
+    ].join('');
+    document.head.appendChild(style);
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = 'lw-bgm';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'lw-bgm-btn';
+  btn.textContent = bgmIsSelfMuted() ? '音乐：关' : '音乐：开';
+  btn.classList.toggle('is-off', bgmIsSelfMuted());
+  btn.title = '开关背景音乐（与 D 组音效静音独立）';
+  const label = document.createElement('span');
+  label.className = 'lw-bgm-label';
+  wrap.append(btn, label);
+
+  const app = document.querySelector('#app');
+  if (app) app.appendChild(wrap);
+
+  btn.addEventListener('click', () => {
+    bgmUnlock();
+    const next = !bgmIsSelfMuted();
+    bgmSetSelfMuted(next);
+    btn.textContent = next ? '音乐：关' : '音乐：开';
+    btn.classList.toggle('is-off', next);
+    // 立即应用静音/恢复
+    bgmSync(Number(boundGame && boundGame.wave) || 0, boundGame ? boundGame.status : 'ready');
+  });
+
+  bgmBtnEl = btn;
+  bgmLabelEl = label;
+
+  // 每帧 hudchange 里刷新标签（在下方统一事件监听里做）
+  bgmRefreshLabel();
+}
+
+/* 统一事件接线：懒加载、手势解锁、波次切歌、胜负停、静音跟随。 */
+let bgmWired = false;
+function ensureBgm() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (bgmWired) return;
+  bgmWired = true;
+
+  // 用户手势解锁（与 D 组 unlockAudio 策略一致，多种手势都尝试 resume）
+  const unlock = () => bgmUnlock();
+  document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+  document.addEventListener('touchstart', unlock, { capture: true, passive: true });
+  document.addEventListener('click', unlock, { capture: true, passive: true });
+  document.addEventListener('keydown', unlock, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && bgmCtx && bgmCtx.state !== 'running') {
+      bgmCtx.resume().catch(() => {});
+    }
+  });
+
+  // 主驱动：main.js 每帧派发 lastwall:hudchange（detail 含 wave/status/gold）。
+  window.addEventListener('lastwall:hudchange', (event) => {
+    const d = event && event.detail ? event.detail : {};
+    bgmSync(Number(d.wave) || 0, typeof d.status === 'string' ? d.status : '');
+    bgmRefreshLabel();
+  });
+
+  // 重置：停掉当前 BGM，等下一波再起（wave 从 0 重新涨）。
+  window.addEventListener('lastwall:reset', () => {
+    bgmStop();
+    bgmCuentWave = 0;
+    bgmRefreshLabel();
+  });
 }
 
 export { CARD_DEFS, HAND_SIZE };
