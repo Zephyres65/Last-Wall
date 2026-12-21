@@ -16,6 +16,7 @@ import {
 import wavesData from '../data/waves.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
 import towersData from '../data/towers.json' with { type: 'json' };
+import levelsData from '../data/levels.json' with { type: 'json' };
 
 const waveConfig = (n) => (Array.isArray(wavesData) ? wavesData : wavesData.waves).find((w) => w.wave === n);
 const enemyConfig = (id) => enemiesData.find((e) => e.id === id);
@@ -330,67 +331,69 @@ const eliteTemplate = {
   elite: true, attackDamage: 1, attackCooldown: 0
 };
 
-test('wave plan: wave2 1 archer, wave4 1 firebomber + 5 minions, wave5 3 elites, other waves +3 minions (wave1 unchanged)', () => {
-  // 与 game.js 的 ELITE_WAVE_PLAN 保持一致
-  const PLAN = {
-    2: { archers: 1, firebombers: 0, minions: 0 },
-    3: { archers: 1, firebombers: 0, minions: 0 },
-    4: { archers: 0, firebombers: 1, minions: 0 },
-    5: { archers: 1, firebombers: 1, minions: 0 }
-  };
-  for (let w = 1; w <= 10; w += 1) {
-    const game = createGame();
-    game.wave = w - 1;
-    startWave(game);
-    const all = [...game.enemies, ...game.spawnQueue];
-    const expectedTotal = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
-    const plan = PLAN[w] || null;
-    const expectedElites = plan ? plan.archers + plan.firebombers : 0;
-    const expectedMinions = plan ? plan.minions : (w === 1 ? 0 : 3);
-    const elites = all.filter((e) => String(e.configId || '').startsWith('elite-'));
-    const baseEnemies = all.filter((e) => !String(e.configId || '').startsWith('elite-'));
-    assert.equal(all.length, expectedTotal + expectedElites + expectedMinions,
-      `第 ${w} 波总怪数 = 基础怪 + ${expectedElites} 精英 + ${expectedMinions} 增补小怪`);
-    assert.equal(baseEnemies.length, expectedTotal + expectedMinions, '基础怪数量 = 配置数量 + 增补');
-    assert.ok(baseEnemies.every((e) => !e.elite), '基础怪不会被改造成精英');
-    assert.equal(elites.length, expectedElites, `第 ${w} 波应有 ${expectedElites} 只精英`);
-    assert.equal(elites.filter((e) => e.configId === 'elite-archer').length, plan ? plan.archers : 0);
-    assert.equal(elites.filter((e) => e.configId === 'elite-firebomber').length, plan ? plan.firebombers : 0);
-    assert.ok(elites.every((e) => enemyConfig(e.configId)?.elite === true), '精英是 data/enemies.json 中独立的配置');
-    for (const e of game.enemies.filter((x) => x.elite)) {
-      assert.ok(e.attackRange > 0);
-      assert.ok(e.attackShotKind === 'enemy-arrow' || e.attackShotKind === 'fireball');
-    }
-  }
-
-  // 独立精英用自己配置的血量/速度/赏金生成（不是基础怪的数值）
-  const g = createGame();
-  g.wave = 1; // 进入第 2 波（第 2 波开始有 1 只精英）
-  startWave(g);
-  simulate(g, 0.7);
-  const spawned = g.enemies.find((e) => e.configId === 'elite-archer');
-  assert.ok(spawned, '第 2 波精英弓手应在 0.6s 后出生');
-  assert.equal(spawned.hp, enemyConfig('elite-archer').hp);
-  assert.equal(spawned.speed, enemyConfig('elite-archer').speed);
-  assert.equal(spawned.reward, enemyConfig('elite-archer').reward);
-  assert.equal(spawned.eliteKind, 'archer');
-  assert.equal(spawned.elite, true);
-  assert.ok(g.enemies.some((e) => e.configId === 'grunt' && !e.elite), '同波的基础怪仍然是普通小兵');
-});
-
-test('the elite/minion spawn plan only applies to level 1; other levels keep the raw wave config', () => {
-  for (let level = 1; level < 3; level += 1) {
+test('each level uses its own 5-wave spawn plan from levels.json', () => {
+  // 每关的波次编成互相独立，不再叠加全局精英追加规则
+  for (let level = 0; level < 5; level += 1) {
+    const ownWaves = levelsData[level].waves;
+    assert.equal(ownWaves.length, 5, `第 ${level + 1} 关应有 5 波`);
     for (let w = 1; w <= 5; w += 1) {
       const game = createGame(level);
       game.wave = w - 1;
       startWave(game);
       const all = [...game.enemies, ...game.spawnQueue];
-      const expected = waveConfig(w).enemies.reduce((sum, g) => sum + g.count, 0);
-      assert.equal(all.length, expected, `第 ${level + 1} 关第 ${w} 波应是原始配置数量`);
-      assert.equal(all.filter((e) => String(e.configId).startsWith('elite-')).length, 0,
-        `第 ${level + 1} 关第 ${w} 波不应出现精英（编成只对第 1 关生效）`);
+      const expected = ownWaves[w - 1].enemies.reduce((sum, g) => sum + g.count, 0);
+      assert.equal(all.length, expected, `第 ${level + 1} 关第 ${w} 波数量应等于本关配置`);
+      const elites = all.filter((e) => String(e.configId || '').startsWith('elite-'));
+      const expectElites = ownWaves[w - 1].enemies
+        .filter((g) => String(g.id).startsWith('elite-'))
+        .reduce((sum, g) => sum + g.count, 0);
+      assert.equal(elites.length, expectElites, `第 ${level + 1} 关第 ${w} 波精英数应等于本关配置`);
+      assert.ok(all.every((e) => !e.elite || String(e.configId).startsWith('elite-')),
+        '只有精英配置才会带上 elite 标记');
+      for (const e of game.enemies.filter((x) => x.elite)) {
+        assert.ok(e.attackRange > 0);
+        assert.ok(e.attackShotKind === 'enemy-arrow' || e.attackShotKind === 'fireball');
+      }
     }
   }
+});
+
+test('difficulty rises gently across levels and elite stats come from their own config', () => {
+  const totals = [];
+  for (let level = 0; level < 5; level += 1) {
+    let total = 0;
+    let brute = 0;
+    let elite = 0;
+    for (let w = 1; w <= 5; w += 1) {
+      const game = createGame(level);
+      game.wave = w - 1;
+      startWave(game);
+      const all = [...game.enemies, ...game.spawnQueue];
+      total += all.length;
+      brute += all.filter((e) => e.configId === 'brute').length;
+      elite += all.filter((e) => String(e.configId).startsWith('elite-')).length;
+    }
+    totals.push({ total, brute, elite });
+  }
+  assert.deepEqual(totals.map((t) => t.total), [40, 45, 49, 57, 65], '每关总怪数逐关温和递增');
+  assert.deepEqual(totals.map((t) => t.elite), [0, 3, 4, 5, 7], '精英数逐关递增');
+  assert.deepEqual(totals.map((t) => t.brute), [0, 0, 2, 4, 6], '重甲兵从第 3 关登场并逐关增加');
+  for (let i = 1; i < totals.length; i += 1) {
+    assert.ok(totals[i].total > totals[i - 1].total, '后一关总怪数必须高于前一关');
+  }
+
+  // 精英用自己配置的血量/速度/赏金生成，并支持 delay 延后出生
+  const g = createGame(1);
+  g.wave = 1;
+  startWave(g);
+  simulate(g, 0.7);
+  const spawned = g.enemies.find((e) => e.configId === 'elite-archer');
+  assert.ok(spawned, '精英弓手应在 delay 0.6s 后出生');
+  assert.equal(spawned.hp, enemyConfig('elite-archer').hp);
+  assert.equal(spawned.speed, enemyConfig('elite-archer').speed);
+  assert.equal(spawned.reward, enemyConfig('elite-archer').reward);
+  assert.equal(spawned.eliteKind, 'archer');
+  assert.equal(spawned.elite, true);
 });
 
 test('placed towers start with 5 HP and display fields', () => {

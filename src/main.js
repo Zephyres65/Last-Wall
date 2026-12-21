@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261221ze';
-import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261221ze';
-import { initRenderer, render } from './render.js?v=20261221ze';
+import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261221zf';
+import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261221zf';
+import { initRenderer, render } from './render.js?v=20261221zf';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 

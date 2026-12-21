@@ -31,8 +31,8 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261221ze' with { type: 'json' };
-import levelsData from '../data/levels.json?v=20261221ze' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261221zf' with { type: 'json' };
+import levelsData from '../data/levels.json?v=20261221zf' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
 // 关卡 1 的路线必须与历史 MAP_PATH 一致，保证既有测试（路径距离）与存档兼容。
@@ -84,24 +84,8 @@ function levelTowerLimit(level) {
   return getTowerLimit({ maxTowers: level && level.maxTowers });
 }
 
-// 精英怪编成（2.6，仅本地测试版调整中）：只在这些波次出现，同时可附带额外小怪。
-//   第 2 波：1 弓手
-//   第 3 波：1 弓手
-//   第 4 波：1 火术士（小兵数量已在 waves.json 里定为 13）
-//   第 5 波：1 弓手 + 1 火术士
-// 其它波（第 1 波除外）额外 +3 个小兵；第 1 波保持原样。
-const ELITE_WAVE_PLAN = new Map([
-  [2, { elites: ['elite-archer'], minions: 0 }],
-  [3, { elites: ['elite-archer'], minions: 0 }],
-  [4, { elites: ['elite-firebomber'], minions: 0 }],
-  [5, { elites: ['elite-archer', 'elite-firebomber'], minions: 0 }]
-]);
-const EXTRA_MINIONS_ON_PLAIN_WAVE = 3;
-
-// 这套「精英 + 增补小兵」的刷怪编成目前只在第 1 关启用（levelIndex 0）。
-// 其它关卡的刷怪机制待单独设计，先沿用 data/waves.json 的原始配置。
-// 以后要把某关也切到这套编成，把它的 levelIndex 加进来即可。
-const ELITE_PLAN_LEVELS = new Set([0]);
+// 波次编成已改为每关独立配置（见 data/levels.json 的 waves 字段），
+// 旧的全局精英追加规则（ELITE_WAVE_PLAN / 额外小兵）已移除，避免两套逻辑叠加。
 
 // 特殊效果参数
 const HASTE_FACTOR = 1.5;      // 全体加速：攻速 ×1.5
@@ -164,6 +148,20 @@ const enemyConfigs = toConfigMap(enemiesData);
 function getWaveConfig(wave) {
   const list = Array.isArray(wavesData) ? wavesData : Array.isArray(wavesData?.waves) ? wavesData.waves : [];
   return list.find((w) => Number(w?.wave) === Number(wave)) || null;
+}
+
+/**
+ * 按关卡读取波次编成：每关自己的 waves 优先，没配则回退到 data/waves.json。
+ * 这样五关可以各自安排怪物种类与数量，而不用叠加全局的精英追加规则。
+ */
+function getWaveConfigForLevel(levelIndex, wave) {
+  const level = LEVELS[levelIndex];
+  const own = Array.isArray(level?.waves) ? level.waves : null;
+  if (own) {
+    const found = own.find((w) => Number(w?.wave) === Number(wave));
+    if (found) return found;
+  }
+  return getWaveConfig(wave);
 }
 
 /**
@@ -303,7 +301,8 @@ export function startWave(game) {
   game.wave += 1;
   game.status = 'running';
 
-  const waveCfg = getWaveConfig(game.wave);
+  const levelIndex = Number.isInteger(Number(game.levelIndex)) ? Number(game.levelIndex) : 0;
+  const waveCfg = getWaveConfigForLevel(levelIndex, game.wave);
   const groups = Array.isArray(waveCfg?.enemies) ? waveCfg.enemies : [];
   const queue = [];
   for (const group of groups) {
@@ -311,32 +310,13 @@ export function startWave(game) {
     const interval = Number.isFinite(Number(group?.interval)) && Number(group.interval) > 0
       ? Number(group.interval)
       : 1;
+    // delay：让精英/重甲兵稍晚于小兵出生，形成「小兵先行、硬怪压阵」的节奏。
+    const delay = Number.isFinite(Number(group?.delay)) && Number(group.delay) > 0
+      ? Number(group.delay)
+      : 0;
     for (let i = 0; i < count; i += 1) {
       // 走在前面的先出生：第 i 只在该类型首只出生后 i×interval 秒出现
-      queue.push({ at: game.elapsed + i * interval, configId: String(group.id) });
-    }
-  }
-  queue.sort((a, b) => a.at - b.at);
-
-  // 按波次编成追加精英与额外小怪（见 ELITE_WAVE_PLAN）。
-  // 注意：这套编成目前只对第 1 关（levelIndex 0）生效；其它关卡先用 data/waves.json 的原始配置，
-  // 等后续再逐关单独调整刷怪机制。
-  const levelIndex = Number.isInteger(Number(game.levelIndex)) ? Number(game.levelIndex) : 0;
-  if (ELITE_PLAN_LEVELS.has(levelIndex)) {
-    const waveNo = Math.max(1, Math.floor(Number(game.wave) || 1));
-    const plan = ELITE_WAVE_PLAN.get(waveNo) || null;
-    if (plan) {
-      plan.elites.forEach((configId, i) => {
-        queue.push({ at: game.elapsed + 0.6 + i * 1.25, configId });
-      });
-      for (let i = 0; i < plan.minions; i += 1) {
-        queue.push({ at: game.elapsed + 0.9 + i * 0.6, configId: 'grunt' });
-      }
-    } else if (waveNo > 1) {
-      // 非精英波（第 1 波除外）：补 3 个小兵，保持该波压力。
-      for (let i = 0; i < EXTRA_MINIONS_ON_PLAIN_WAVE; i += 1) {
-        queue.push({ at: game.elapsed + 0.4 + i * 0.55, configId: 'grunt' });
-      }
+      queue.push({ at: game.elapsed + delay + i * interval, configId: String(group.id) });
     }
   }
   queue.sort((a, b) => a.at - b.at);
