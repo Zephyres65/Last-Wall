@@ -146,7 +146,12 @@ function refillHand() {
 function reportGameOver() {
   if (gameOverReported) return;
   if (game.wallHp <= 0) game.status = 'lost';
-  else if (game.wave >= game.maxWave && game.enemies.length === 0) game.status = 'won';
+  // 第 5 波 Boss 延迟入场：场上暂时无敌人但出生队列仍有单位时不能判通关。
+  else if (game.wave >= game.maxWave
+    && game.enemies.length === 0
+    && (!Array.isArray(game.spawnQueue) || game.spawnQueue.length === 0)) {
+    game.status = 'won';
+  }
 
   if (game.status === 'won' || game.status === 'lost') {
     gameOverReported = true;
