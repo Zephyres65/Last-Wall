@@ -286,6 +286,18 @@ let boundCards = null; // 当前这局的 cards 状态（reset 时由 initCardSy
 let boundGame = null;  // 当前这局的 game 状态
 let shop = null;       // { btn, panel }
 let shopOpen = false;
+let shopToastTimer = 0;
+
+function flashShopToast(message) {
+  if (shop && shop.panel) shop.panel.dataset.toast = message;
+  clearTimeout(shopToastTimer);
+  shopToastTimer = setTimeout(() => {
+    if (shop && shop.panel && shop.panel.dataset.toast === message) {
+      shop.panel.dataset.toast = '';
+      refreshShop();
+    }
+  }, 2200);
+}
 
 function bindShopState(cards, game) {
   boundCards = cards;
@@ -308,11 +320,15 @@ function ensureShop() {
       '.lw-shop-toggle:hover{background:rgba(214,178,106,.24);}',
       '.lw-shop-toggle.is-afford{border-color:rgba(238,210,148,.95);',
       'box-shadow:0 0 10px rgba(214,178,106,.45);}',
-      '.lw-shop-panel{position:fixed;top:56px;right:12px;width:248px;max-height:80vh;overflow:auto;',
-      'background:rgba(15,13,24,.97);border:1px solid rgba(214,178,106,.4);border-radius:10px;',
-      'padding:10px;display:none;z-index:70;color:#e8e6f0;font:13px "Microsoft YaHei",system-ui,sans-serif;',
-      'box-shadow:0 10px 34px rgba(0,0,0,.55);}',
+      '.lw-shop-panel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);',
+      'width:min(300px,92vw);max-height:76vh;overflow:auto;',
+      'background:rgba(15,13,24,.98);border:1px solid rgba(214,178,106,.4);border-radius:10px;',
+      'padding:12px;display:none;z-index:120;color:#e8e6f0;font:13px "Microsoft YaHei",system-ui,sans-serif;',
+      'box-shadow:0 10px 34px rgba(0,0,0,.65);}',
       '.lw-shop-panel.is-open{display:block;}',
+      '.lw-shop-close{position:absolute;top:8px;right:8px;width:26px;height:26px;border:1px solid rgba(214,178,106,.4);',
+      'border-radius:6px;background:rgba(214,178,106,.12);color:#eed294;font-size:16px;line-height:1;cursor:pointer;}',
+      '.lw-shop-toast{margin-top:8px;min-height:16px;color:#8ee6a0;font-size:12px;text-align:center;}',
       '.lw-shop-tip{margin:2px 0 6px;color:#8f8aa8;font-size:11px;line-height:1.5;}',
       '.lw-shop-buy:not(:disabled):hover{background:rgba(214,178,106,.35);}',
       '.lw-shop-head{font-weight:700;color:#eed294;margin-bottom:8px;}',
@@ -354,15 +370,25 @@ function ensureShop() {
   // 执行一次购买动作；返回是否命中按钮。
   const runShopAction = (targetEl) => {
     if (!targetEl || !targetEl.closest) return false;
+    // 关闭按钮：点了就收起面板，不触发购买。
+    if (targetEl.closest('[data-shop-close]')) {
+      shopOpen = false;
+      refreshShop();
+      return true;
+    }
     const unlock = targetEl.closest('[data-unlock]');
     const energy = targetEl.closest('[data-energy]');
     if (unlock) {
-      unlockCard(boundCards, boundGame, unlock.getAttribute('data-unlock'));
+      const id = unlock.getAttribute('data-unlock');
+      const card = CARD_DEFS.find((c) => c && c.id === id);
+      const ok = unlockCard(boundCards, boundGame, id);
+      flashShopToast(ok ? `已解锁「${card ? card.name : id}」` : '金币不足');
       refreshShop();
       return true;
     }
     if (energy) {
-      upgradeEnergy(boundCards, boundGame);
+      const ok = upgradeEnergy(boundCards, boundGame);
+      flashShopToast(ok ? '费用上限 +1' : '金币不足');
       refreshShop();
       return true;
     }
@@ -416,7 +442,8 @@ function refreshShop() {
   s.panel.setAttribute('aria-hidden', shopOpen ? 'false' : 'true');
   if (!shopOpen) return;
 
-  let html = `<div class="lw-shop-head">金币 ${gold}</div>`;
+  let html = '<button type="button" class="lw-shop-close" data-shop-close="1" aria-label="关闭">×</button>';
+  html += `<div class="lw-shop-head">金币 ${gold}</div>`;
   html += '<div class="lw-shop-tip">解锁后卡牌会直接进入手牌（手牌满时进入抽牌堆）。金币靠击杀敌人获得。</div>';
 
   // 高级卡牌仍需要用金币解锁；塔位上限（6 座）与解锁无关，这里只做提示。
@@ -444,6 +471,9 @@ function refreshShop() {
   const afford = gold >= cost;
   html += `<div class="lw-shop-item"><span>费用上限 Lv.${lv} → ${lv + 1}</span>` +
     `<button type="button" class="lw-shop-buy" data-energy="1"${afford ? '' : ' disabled'}>${cost} 金</button></div>`;
+
+  const toast = s.panel.dataset.toast || '';
+  html += `<div class="lw-shop-toast">${esc(toast)}</div>`;
 
   // 关键修复：main.js 每帧都会派发 lastwall:hudchange（≈60 次/秒）。
   // 以前这里无条件重建 innerHTML，导致真实鼠标点击在 mousedown 与 click 之间

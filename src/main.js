@@ -1,6 +1,6 @@
-import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261219za';
-import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261219za';
-import { initRenderer, render } from './render.js?v=20261219za';
+import { createGame, updateGame, startWave, setLevel, LEVELS } from './game.js?v=20261219zb';
+import { initCardSystem, drawCard, playCard, refreshHand } from './cards.js?v=20261219zb';
+import { initRenderer, render } from './render.js?v=20261219zb';
 
 // A 负责：总集成层。这里只调用 B/C/D 导出的接口，不修改他们文件里的实现。
 
@@ -206,8 +206,32 @@ function beginWave() {
 function refreshHandNow() {
   if (game.status === 'won' || game.status === 'lost') return false;
   const ok = safe('refreshHand', refreshHand, cards, REFRESH_HAND_COST) === true;
-  if (ok) emitHud();
+  if (ok) {
+    emitHud();
+    // 明确反馈：按钮闪一下 + 短暂提示，避免玩家以为"点了没反应"。
+    dom.refreshHand.classList.remove('is-flash');
+    void dom.refreshHand.offsetWidth;
+    dom.refreshHand.classList.add('is-flash');
+    showToast('手牌已刷新（-1 费）');
+  } else if ((Number(cards.energy) || 0) < REFRESH_HAND_COST) {
+    showToast('费用不足，无法刷新');
+  }
   return ok;
+}
+
+// 轻量提示：HUD 下方短暂显示一行文字，不依赖渲染层。
+let toastTimer = 0;
+function showToast(text) {
+  let el = document.querySelector('#lw-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'lw-toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-visible'), 1400);
 }
 
 // C7：通关后进入下一关。保留卡牌/费用状态，重置战场与波次，回到未开始状态。

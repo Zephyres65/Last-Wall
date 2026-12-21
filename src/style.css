@@ -246,6 +246,39 @@ body::before {
   color: var(--ice);
 }
 
+/* 刷新点击后的短暂反馈 */
+#refresh-hand.is-flash {
+  animation: lw-refresh-flash 0.45s ease-out;
+}
+
+@keyframes lw-refresh-flash {
+  0% { background: rgba(147, 197, 253, 0.55); box-shadow: 0 0 12px rgba(147, 197, 253, 0.7); }
+  100% { background: transparent; box-shadow: none; }
+}
+
+/* 轻量提示条：HUD 下方居中 */
+#lw-toast {
+  position: fixed;
+  top: 120px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px);
+  z-index: 200;
+  padding: 7px 16px;
+  border: 1px solid rgba(147, 197, 253, 0.5);
+  border-radius: 8px;
+  background: rgba(15, 13, 24, 0.92);
+  color: #cfe4ff;
+  font: 13px "Microsoft YaHei", system-ui, sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+#lw-toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
 /* 「加速」是主行动，给一点金色 */
 #speed-toggle {
   border-color: rgba(214, 178, 106, 0.5);
