@@ -666,6 +666,35 @@ test('第 3 关使用重新设计的 10 个塔位（4+3+3 三段空带），均�
   assert.equal(g.buildSlots, null, '切回第 1 关恢复默认网格');
 });
 
+test('第 4、5 关使用重新设计的 12 个候选塔位（三段空带），塔上限仍为 9', () => {
+  for (const levelIndex of [3, 4]) {
+    const level = LEVELS[levelIndex];
+    assert.equal(level.maxTowers, 9, `第 ${levelIndex + 1} 关塔上限仍为 9`);
+    assert.equal(level.buildSlots.length, 12, `第 ${levelIndex + 1} 关应有 12 个候选塔位`);
+    assert.equal(new Set(level.buildSlots.map((p) => `${p.x},${p.y}`)).size, 12, '塔位不重复');
+    const game = createGame(levelIndex);
+    assert.deepEqual(game.buildSlots, level.buildSlots);
+    level.buildSlots.forEach((slot, i) => {
+      assert.ok(slot.x >= 18 && slot.x <= 782 && slot.y >= 18 && slot.y <= 462, `塔位 ${i + 1} 应在画布内`);
+      const clearance = distanceToPath(level.path, slot.x, slot.y);
+      assert.ok(clearance >= 40, `第 ${levelIndex + 1} 关塔位 ${i + 1} 离路径至少 40px`);
+      assert.ok(clearance <= 120, `第 ${levelIndex + 1} 关塔位 ${i + 1} 应能覆盖道路`);
+      for (let j = 0; j < i; j += 1) {
+        const other = level.buildSlots[j];
+        assert.ok(Math.hypot(slot.x - other.x, slot.y - other.y) >= 34, '塔位间距至少 34px');
+      }
+    });
+    // 第 4/5 关：12 个候选位里放前 9 个应全部成功；第 10 个受塔上限 9 被拒。
+    for (let i = 0; i < 9; i += 1) {
+      const slot = level.buildSlots[i];
+      assert.equal(placeTower(game, '1', slot.x, slot.y), true, `第 ${levelIndex + 1} 关塔位 ${i + 1} 应能建造`);
+    }
+    assert.equal(game.towers.length, 9);
+    const extra = level.buildSlots[9];
+    assert.equal(placeTower(game, '1', extra.x, extra.y), false, '达到塔上限 9 后第 10 座应被拒绝');
+  }
+});
+
 test('C7: createGame 支持指定关卡，setLevel 切换路线并重置战场', () => {
   const g3 = createGame(2); // 第 3 关
   assert.equal(g3.levelIndex, 2);

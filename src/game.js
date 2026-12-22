@@ -31,8 +31,8 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261222za' with { type: 'json' };
-import levelsData from '../data/levels.json?v=20261222za' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261222zb' with { type: 'json' };
+import levelsData from '../data/levels.json?v=20261222zb' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
 // 关卡 1 的路线必须与历史 MAP_PATH 一致，保证既有测试（路径距离）与存档兼容。
