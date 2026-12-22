@@ -641,6 +641,31 @@ test('每关按可用塔位数配置塔位上限，切关后同步到 GameState'
   assert.equal(g.maxTowers, caps[4], '切到第 5 关后上限为 9');
 });
 
+test('第 3 关使用重新设计的 10 个塔位（4+3+3 三段空带），均可建造且切关同步', () => {
+  const level = LEVELS[2];
+  assert.equal(level.maxTowers, 10);
+  assert.equal(level.buildSlots.length, 10);
+  assert.equal(new Set(level.buildSlots.map((p) => `${p.x},${p.y}`)).size, 10, '塔位不重复');
+
+  const game = createGame(2);
+  assert.equal(game.buildSlots.length, 10, 'GameState 应带上第 3 关自定义塔位');
+  level.buildSlots.forEach((slot, i) => {
+    assert.ok(slot.x >= 18 && slot.x <= 782 && slot.y >= 18 && slot.y <= 462, `塔位 ${i + 1} 应在画布内`);
+    const clearance = distanceToPath(level.path, slot.x, slot.y);
+    assert.ok(clearance >= 40, `塔位 ${i + 1} 离路径至少 40px`);
+    assert.ok(clearance <= 120, `塔位 ${i + 1} 应能覆盖道路`);
+    assert.equal(placeTower(game, '1', slot.x, slot.y), true, `第 ${i + 1} 个自定义塔位应能建塔`);
+  });
+  assert.equal(game.towers.length, 10, '10 个塔位可以全部建满');
+
+  const g = createGame();
+  assert.equal(g.buildSlots, null, '第 1 关继续使用默认网格');
+  assert.equal(setLevel(g, 2), true);
+  assert.deepEqual(g.buildSlots, level.buildSlots, '切到第 3 关后同步自定义塔位');
+  assert.equal(setLevel(g, 0), true);
+  assert.equal(g.buildSlots, null, '切回第 1 关恢复默认网格');
+});
+
 test('C7: createGame 支持指定关卡，setLevel 切换路线并重置战场', () => {
   const g3 = createGame(2); // 第 3 关
   assert.equal(g3.levelIndex, 2);

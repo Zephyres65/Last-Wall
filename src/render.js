@@ -642,6 +642,7 @@ function normalizeState(game, cards) {
     wallHp: Number.isFinite(g.wallHp) ? g.wallHp : 20,
     maxWallHp: Number.isFinite(g.maxWallHp) && g.maxWallHp > 0 ? g.maxWallHp : 20,
     maxTowers: getTowerLimit(g),
+    buildSlots: sanitizeList(g.buildSlots),
     wave: Number.isFinite(g.wave) ? g.wave : 0,
     maxWave: Number.isFinite(g.maxWave) && g.maxWave > 0 ? g.maxWave : 10,
     gold: Number.isFinite(g.gold) ? g.gold : 0,
@@ -2483,12 +2484,26 @@ function drawCanvasHud(ctx, state, fx, time) {
   }
 }
 
-/* ---- 建塔网格（自动成行）：按当前 B 的蛇形地图固定为 4 行 × 9 列候选位 ---- */
+/* ---- 建塔位：关卡可自定义 buildSlots；未配置时回落到默认 4 行 × 9 列候选网格 ---- */
 const BUILD_ROW_YS = [62, 170, 290, 410];
 const BUILD_COL_XS = [196, 267, 338, 409, 480, 551, 622, 693, 764];
 const BUILD_EDGE = 18;          // 与 game.js 的 EDGE_MARGIN 一致
 const BUILD_PATH_CLEARANCE = 40; // 与 game.js 的 PATH_CLEARANCE 一致
 const BUILD_TOWER_GAP = 34;      // 与 game.js 的 TOWER_GAP 一致
+
+/** 当前关卡可选建塔位：第 3 关用 levels.json 的 buildSlots，其余关用默认 4×9 网格。 */
+function buildSlotPositions(state) {
+  const custom = Array.isArray(state.buildSlots) ? state.buildSlots : [];
+  if (custom.length > 0) {
+    return custom.filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
+      .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+  }
+  const slots = [];
+  for (const y of BUILD_ROW_YS) {
+    for (const x of BUILD_COL_XS) slots.push({ x, y });
+  }
+  return slots;
+}
 
 /** 场上塔是否已达上限（上限按当前关卡配置，达到后必须先腾出位置）。 */
 function buildLimitReached(state) {
@@ -2510,14 +2525,13 @@ function nearestBuildSlot(state, rawX, rawY) {
   if (!isBuildPointFree(state, rawX, rawY)) return null;
   let best = null;
   let bestD = Infinity;
-  for (const y of BUILD_ROW_YS) {
-    for (const x of BUILD_COL_XS) {
-      if (!isBuildPointFree(state, x, y)) continue;
-      const d = Math.hypot(x - rawX, y - rawY);
-      if (d < bestD) {
-        bestD = d;
-        best = { x, y };
-      }
+  for (const slot of buildSlotPositions(state)) {
+    const { x, y } = slot;
+    if (!isBuildPointFree(state, x, y)) continue;
+    const d = Math.hypot(x - rawX, y - rawY);
+    if (d < bestD) {
+      bestD = d;
+      best = { x, y };
     }
   }
   return best;
@@ -2530,15 +2544,14 @@ function isTowerPlacementCard(card) {
 function drawBuildSlots(ctx, state, time, snapped) {
   const pulse = 0.7 + 0.25 * Math.sin(time * 3.2);
   ctx.save();
-  for (const y of BUILD_ROW_YS) {
-    for (const x of BUILD_COL_XS) {
-      if (!isBuildPointFree(state, x, y)) continue;
-      if (snapped && snapped.x === x && snapped.y === y) continue;
-      ctx.beginPath();
-      ctx.arc(x, y, 2.7, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(232,230,240,${0.2 * pulse})`;
-      ctx.fill();
-    }
+  for (const slot of buildSlotPositions(state)) {
+    const { x, y } = slot;
+    if (!isBuildPointFree(state, x, y)) continue;
+    if (snapped && snapped.x === x && snapped.y === y) continue;
+    ctx.beginPath();
+    ctx.arc(x, y, 2.7, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(232,230,240,${0.2 * pulse})`;
+    ctx.fill();
   }
   ctx.restore();
 }

@@ -31,8 +31,8 @@
 
 import towersData from '../data/towers.json' with { type: 'json' };
 import enemiesData from '../data/enemies.json' with { type: 'json' };
-import wavesData from '../data/waves.json?v=20261221zg' with { type: 'json' };
-import levelsData from '../data/levels.json?v=20261221zg' with { type: 'json' };
+import wavesData from '../data/waves.json?v=20261222za' with { type: 'json' };
+import levelsData from '../data/levels.json?v=20261222za' with { type: 'json' };
 
 // C 负责的五关配置：每关一条路线 + 一套环境主题。
 // 关卡 1 的路线必须与历史 MAP_PATH 一致，保证既有测试（路径距离）与存档兼容。
@@ -82,6 +82,22 @@ export function getTowerLimit(game) {
 
 function levelTowerLimit(level) {
   return getTowerLimit({ maxTowers: level && level.maxTowers });
+}
+
+/**
+ * 每关可选的建塔位：levels.json 里配了 buildSlots 就用它（如第 3 关单独设计的 10 个位置），
+ * 否则 render.js 回落到默认的 4 行 × 9 列网格。只做有限数校验，合法性仍由 placeTower 负责。
+ */
+function levelBuildSlots(level) {
+  const raw = Array.isArray(level && level.buildSlots) ? level.buildSlots : null;
+  if (!raw) return null;
+  const list = [];
+  for (const point of raw) {
+    const x = Number(point && point.x);
+    const y = Number(point && point.y);
+    if (Number.isFinite(x) && Number.isFinite(y)) list.push({ x, y });
+  }
+  return list.length > 0 ? list : null;
 }
 
 // 波次编成已改为每关独立配置（见 data/levels.json 的 waves 字段），
@@ -275,6 +291,7 @@ export function createGame(levelIndex = 0) {
     gold: INITIAL_GOLD,
     path,
     maxTowers: levelTowerLimit(level),
+    buildSlots: levelBuildSlots(level),
     // —— 五关系统追加字段（不改契约）——
     levelIndex: level ? LEVELS.indexOf(level) : 0,
     levelName: level ? level.name : '边境哨站',
@@ -318,6 +335,7 @@ export function setLevel(game, levelIndex) {
   game.theme = level.theme || null;
   game.path = level.path.map((p) => ({ x: p.x, y: p.y }));
   game.maxTowers = levelTowerLimit(level);
+  game.buildSlots = levelBuildSlots(level);
   game.wave = 0;
   game.status = 'ready';
   game.elapsed = 0;
