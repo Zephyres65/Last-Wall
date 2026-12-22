@@ -9,9 +9,9 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>最后一道墙</title>
-  <link rel="stylesheet" href="./src/style.css?v=20261222zc" />
+  <link rel="stylesheet" href="./src/style.css?v=20261222zd" />
 </head>
-<body>
+<body class="lw-home">
   <div id="app">
     <header id="hud">
       <span id="level-info">第 1 关 边境哨站</span>
@@ -21,11 +21,111 @@
       <button id="refresh-hand" title="消耗 1 点费用重抽手牌（快捷键 E）">刷新 1费</button>
       <button id="speed-toggle" title="切换游戏速度（快捷键 F / 1 / 2 / 3）">速度 1x</button>
       <button id="toggle-pause">暂停</button>
+      <button id="home-button" title="返回开始界面">开始界面</button>
       <button id="restart">重新开始</button>
     </header>
     <canvas id="battlefield" width="800" height="480"></canvas>
     <section id="hand" aria-label="手牌区"></section>
   </div>
-  <script type="module" src="./src/main.js?v=20261222zc"></script>
+
+  <section id="start-screen" class="lw-start" aria-labelledby="lw-start-title">
+    <div class="lw-start__inner">
+      <header class="lw-start__hero">
+        <div class="lw-start__copy">
+          <p class="lw-start__kicker">五道城门 · 一场守夜</p>
+          <h1 id="lw-start-title" class="lw-start__title">最后一道墙</h1>
+          <p class="lw-start__lead">牌在手中，墙在身后。<br />布下防御塔，守住五波来敌，击退压轴首领。</p>
+          <div class="lw-start__cta">
+            <button id="lw-start-play" class="lw-btn lw-btn--primary" type="button">开始游戏</button>
+            <button id="lw-start-help" class="lw-btn lw-btn--ghost" type="button">游戏说明</button>
+          </div>
+          <p id="lw-start-hint" class="lw-start__hint">首次出战会先打开作战手册。</p>
+        </div>
+        <div class="lw-start__cover" aria-hidden="true">
+          <div class="lw-start__cover-halo"></div>
+          <img src="./assets/cover.png" alt="" draggable="false" />
+          <span class="lw-start__cover-caption">五关 · 五首领 · 最后一道墙</span>
+        </div>
+      </header>
+
+      <section class="lw-start__levels" aria-labelledby="lw-start-levels-title">
+        <div class="lw-start__levels-head">
+          <div>
+            <p class="lw-start__kicker">GATE SELECT</p>
+            <h2 id="lw-start-levels-title">关卡选择</h2>
+          </div>
+          <p id="lw-start-progress" class="lw-start__progress">已通关 0 / 5 · 仅可选择已通关的关卡</p>
+        </div>
+        <div id="lw-level-grid" class="lw-level-grid"></div>
+      </section>
+
+      <footer class="lw-start__foot">
+        <span>自动保存通关进度</span>
+        <span>每关 5 波 · 第 5 波首领战</span>
+      </footer>
+    </div>
+  </section>
+
+  <div id="lw-help" class="lw-help" role="dialog" aria-modal="true" aria-labelledby="lw-help-title" aria-hidden="true">
+    <div class="lw-help__backdrop" data-help-close></div>
+    <div class="lw-help__panel" role="document">
+      <header class="lw-help__head">
+        <div>
+          <p class="lw-start__kicker">FIELD MANUAL</p>
+          <h2 id="lw-help-title">作战手册</h2>
+        </div>
+        <button type="button" class="lw-help__x" data-help-close aria-label="关闭说明">×</button>
+      </header>
+      <div class="lw-help__scroll">
+        <div id="lw-help-intro" class="lw-help__intro" hidden>
+          <strong>首次上阵</strong>
+          <span>先花一分钟看完作战手册，再上城墙。</span>
+        </div>
+        <section class="lw-help__quick">
+          <h3>守住城墙的四步</h3>
+          <ol class="lw-help__steps">
+            <li><b>看费用出牌</b>每波开始费用回满并补牌；把建塔牌拖到高亮塔位（手机可点选卡牌，再点塔位）。</li>
+            <li><b>让塔自动开火</b>塔会攻击靠近道路的敌人；每关有塔位上限，别只想着铺满，升级更划算。</li>
+            <li><b>点击塔升级</b>点场上已有塔，再点面板里的「升级 · N 金币」；每座塔可升 2 级（Lv.1 → Lv.3）。</li>
+            <li><b>守满 5 波</b>漏怪会扣城墙血；第 5 波压轴追加关底首领，城墙归零则失败。</li>
+          </ol>
+        </section>
+
+        <aside class="lw-help__upgrade">
+          <div class="lw-help__upgrade-mark" aria-hidden="true">★</div>
+          <div>
+            <h3>防御塔可以升级</h3>
+            <p>点击场上的防御塔 → 在弹出面板点「升级 · N 金币」。每座塔最多升 2 级（Lv.1 → Lv.3）；每次升级：<b>伤害 ×1.5、射程 +20、血量上限 +2 并回满血</b>，外观也会进化。升级从 4 金币起，逐级 +2。</p>
+            <p class="lw-help__upgrade-sub">也可以使用「修复塔」卡牌（3 费），升级落点附近的一座塔。</p>
+          </div>
+        </aside>
+
+        <section class="lw-help__tips">
+          <h3>金币、商店与关卡</h3>
+          <ul>
+            <li><b>金币：</b>击杀敌人获得；点顶部「金币商店」花金币解锁高级卡牌，或提高费用上限。</li>
+            <li><b>手牌：</b>每波开始补满；「刷新 1费」或 E 键花 1 点费用重抽手牌。</li>
+            <li><b>能量豆 / 不稳定能量豆：</b>拖到一座塔上使用，分别提供 8 秒火力 ×2 / 6 秒火力 ×3（结束后摧毁该塔）。</li>
+            <li><b>高级卡牌：</b>机枪、火炮、喷火器、冰冻激光塔、能量豆、毁灭激光、重机枪需先在金币商店解锁；测试版默认全部解锁。</li>
+            <li><b>关卡：</b>每关 5 波；通关后解锁下一关，但<strong>不会自动跳转</strong>——在结算面板点「下一关」或「返回开始界面」。开始界面只能点选已通关的关卡重玩。</li>
+            <li><b>快捷键：</b>空格暂停 / 继续；F 或 1 / 2 / 3 切换速度；E 刷新手牌；M 静音；R 重开本关。</li>
+          </ul>
+        </section>
+
+        <section class="lw-help__cards">
+          <div class="lw-help__cards-head">
+            <h3>卡牌图鉴</h3>
+            <p>全部 <span id="lw-help-card-count">11</span> 张卡牌 · 费用是出牌所需能量；标注「金币商店解锁」的卡需先用金币解锁。</p>
+          </div>
+          <div id="lw-help-cards" class="lw-help__cardgrid"></div>
+        </section>
+      </div>
+      <footer class="lw-help__foot">
+        <p class="lw-help__foot-hint">按 Esc 或点击空白处关闭</p>
+        <button id="lw-help-action" type="button" class="lw-btn lw-btn--primary">关闭</button>
+      </footer>
+    </div>
+  </div>
+  <script type="module" src="./src/main.js?v=20261222zd"></script>
 </body>
 </html>

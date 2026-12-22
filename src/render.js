@@ -12,7 +12,7 @@
 
 // D 侧新增的「点击塔升级」入口只调用 B 在 game.js 里已经导出的 applyEffect('upgradeTower')，
 // 不复制也不改写战斗公式；金币扣除在 D 的点击处理里完成（见 attemptTowerUpgrade）。
-import { applyEffect, wallAnchor, getTowerLimit } from './game.js';
+import { applyEffect, wallAnchor, getTowerLimit, LEVELS } from './game.js';
 // 吸附后的建塔坐标会由 render 侧的 drop 捕获直接交给 C 的 playCard（main.js 的 drop 用原始坐标，
 // 无法在合成事件里无损传回亚像素坐标）；未吸附/非法落点仍走 main.js 原来的 drop 监听。
 import { playCard } from './cards.js';
@@ -3418,9 +3418,10 @@ function installGlobalListeners() {
   });
 
   window.addEventListener('lastwall:gameover', (event) => {
-    const status = event && event.detail ? event.detail.status : '';
+    const detail = event && event.detail ? event.detail : {};
+    const status = detail.status || '';
     if (status === 'won' || status === 'lost') shared.overlayLatch = status;
-    showOverlay(status);
+    showOverlay(status, detail);
   });
 }
 
@@ -3438,20 +3439,26 @@ function ensureOverlay() {
       <p class="lw-overlay-kicker"></p>
       <h2 class="lw-overlay-title"></h2>
       <p class="lw-overlay-sub"></p>
-      <button type="button" class="lw-overlay-restart" data-restart>重新开始</button>
-      <p class="lw-overlay-hint">也可以按 R 再来一局</p>
+      <div class="lw-overlay-actions">
+        <button type="button" class="lw-overlay-restart" data-overlay-action="restart">重玩本关</button>
+        <button type="button" class="lw-overlay-home" data-overlay-action="home">返回开始界面</button>
+      </div>
+      <p class="lw-overlay-hint"></p>
     </div>`;
   app.appendChild(el);
   el.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-restart]');
+    const button = event.target.closest('[data-overlay-action]');
     if (!button) return;
-    window.dispatchEvent(new CustomEvent('lastwall:restart-request'));
+    const action = button.getAttribute('data-overlay-action');
+    if (action === 'next') window.dispatchEvent(new CustomEvent('lastwall:next-level-request'));
+    else if (action === 'home') window.dispatchEvent(new CustomEvent('lastwall:home-request'));
+    else window.dispatchEvent(new CustomEvent('lastwall:restart-request'));
   });
   shared.overlay = el;
   return el;
 }
 
-function showOverlay(status) {
+function showOverlay(status, detail = {}) {
   const el = ensureOverlay();
   if (!el) return;
   if (status !== 'won' && status !== 'lost') {
@@ -3461,13 +3468,45 @@ function showOverlay(status) {
     return;
   }
   const won = status === 'won';
+  const levelIndex = Number.isFinite(Number(detail.levelIndex))
+    ? Math.max(0, Math.floor(Number(detail.levelIndex)))
+    : Math.max(0, Number(shared.lastState && shared.lastState.levelIndex) || 0);
+  const total = Number.isFinite(Number(detail.totalLevels)) && Number(detail.totalLevels) > 0
+    ? Math.floor(Number(detail.totalLevels))
+    : LEVELS.length;
+  const isFinal = levelIndex >= total - 1;
+  const primary = el.querySelector('.lw-overlay-restart');
+  const home = el.querySelector('.lw-overlay-home');
+  const hint = el.querySelector('.lw-overlay-hint');
   el.classList.toggle('is-won', won);
   el.classList.toggle('is-lost', !won);
-  el.querySelector('.lw-overlay-kicker').textContent = won ? 'LAST WALL HELD' : 'THE WALL BROKE';
+  el.querySelector('.lw-overlay-kicker').textContent = won
+    ? (isFinal ? 'LAST WALL HELD' : 'GATE CLEARED')
+    : 'THE WALL BROKE';
   el.querySelector('.lw-overlay-title').textContent = won ? '城墙守住了' : '城墙失守';
   el.querySelector('.lw-overlay-sub').textContent = won
-    ? '十波敌人全部击退，最后一道墙依然挺立。'
-    : '敌人突破了防线，再布置一次塔位吧。';
+    ? (isFinal
+      ? '五道城门全部守住，最后一道墙依然挺立。'
+      : `第 ${levelIndex + 1} 关已通关，下一关已解锁。`)
+    : `第 ${levelIndex + 1} 关的防线被突破，调整塔位后再战一次吧。`;
+  if (won) {
+    if (isFinal) {
+      primary.textContent = '返回开始界面';
+      primary.setAttribute('data-overlay-action', 'home');
+      home.style.display = 'none';
+      hint.textContent = '五关已全部通关，回到开始界面可重玩任意关卡。';
+    } else {
+      primary.textContent = '下一关';
+      primary.setAttribute('data-overlay-action', 'next');
+      home.style.display = '';
+      hint.textContent = '选择「下一关」继续，或返回开始界面重玩已通关关卡。';
+    }
+  } else {
+    primary.textContent = '重玩本关';
+    primary.setAttribute('data-overlay-action', 'restart');
+    home.style.display = '';
+    hint.textContent = '选择「重玩本关」再战，或返回开始界面。也可以按 R 重开本关。';
+  }
   el.classList.add('is-visible');
   el.setAttribute('aria-hidden', 'false');
   document.body.classList.add('lw-gameover');
@@ -3793,7 +3832,9 @@ export function render(renderer, game, cards) {
 function syncOverlay(state) {
   if (state.status === 'won' || state.status === 'lost') {
     const el = ensureOverlay();
-    if (el && !el.classList.contains('is-visible')) showOverlay(state.status);
+    if (el && !el.classList.contains('is-visible')) {
+      showOverlay(state.status, { levelIndex: state.levelIndex, totalLevels: LEVELS.length });
+    }
     return;
   }
   // 事件已经报过胜负时以事件为准，避免 A 晚一帧改 status 导致遮罩闪一下就没。

@@ -8,7 +8,7 @@
 //   placeTower(game, configId, x, y) -> boolean
 //   applyEffect(game, effect, value, target) -> number | boolean
 
-import cardsData from '../data/cards.json?v=20261222zc' with { type: 'json' };
+import cardsData from '../data/cards.json?v=20261222zd' with { type: 'json' };
 import { placeTower, applyEffect } from './game.js';
 
 // 11 张卡牌配置（原 10 张 + 新增「修复塔」），由 C 维护在 data/cards.json，代码不硬编码。
