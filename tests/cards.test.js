@@ -45,6 +45,14 @@ test('原设计的特色塔都在：机枪/火炮/喷火器/冰冻激光/能量�
   }
 });
 
+test('每次开火消耗金币的塔卡说明写「金币」而不是「费用」', () => {
+  for (const id of ['doom-laser', 'heavy-machinegun']) {
+    const desc = cardById(id).description;
+    assert.match(desc, /每次攻击消耗2金币/, `${id} 的说明应写消耗 2 金币`);
+    assert.ok(!desc.includes('消耗2费用'), `${id} 的说明不应把金币写成费用`);
+  }
+});
+
 /* ---------------- 抽牌 / 洗牌 ---------------- */
 
 test('drawCard 抽牌，牌堆空时把弃牌堆洗回', () => {

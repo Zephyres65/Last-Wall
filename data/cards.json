@@ -112,7 +112,7 @@
     "effect": "placeTower",
     "towerId": "10",
     "costPerShot": 2,
-    "description": "每次攻击消耗2费用，超远射程光束穿透直线敌人；伤害随穿透逐个递减。"
+    "description": "每次攻击消耗2金币，超远射程光束穿透直线敌人；伤害随穿透逐个递减。"
   },
   {
     "id": "heavy-machinegun",
@@ -123,6 +123,6 @@
     "effect": "placeTower",
     "towerId": "11",
     "costPerShot": 2,
-    "description": "每次攻击消耗2费用，向扇形区域倾泻一片弹幕，弹幕可穿透敌人。"
+    "description": "每次攻击消耗2金币，向扇形区域倾泻一片弹幕，弹幕可穿透敌人。"
   }
 ]
